@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { allyCastableBuffs, castChoice, defaultCastChoice, moveWeaponBuff, spellBuffTimer } from './buffs';
+import { allyCastableBuffs, castChoice, defaultCastChoice, moveWeaponBuff, spellBuffTimer, weaponOfTimer } from './buffs';
 import { newCharacter, withDecision } from './character';
 import { addTimer, advanceTime } from './clock';
 import { resolve } from './resolve';
-import { activateWornItem } from './worn-items';
+import { activateWornItem, startWornSpell } from './worn-items';
 import { emptyPlayState, type CharacterDoc } from './types';
 import { SPELLS, spellById, UNARMED_STRIKE_ID } from '../content/index';
 
@@ -163,5 +163,70 @@ describe('magic weapon: which weapon', () => {
     expect(choice.label).toBe('Energy type');
     expect(defaultCastChoice(choice)).toBe(choice.options[0].id);
     expect(castChoice(spellById.get('divine-favor')!, 5, [])).toBeNull();
+  });
+});
+
+// Keen edge (Core Rulebook): "doubles the threat range of the weapon", 10 minutes per level, "only on
+// piercing or slashing weapons", and it does not stack with keen or Improved Critical.
+describe('keen edge', () => {
+  const KEEN = spellById.get('keen-edge')!;
+  const crit = (d: CharacterDoc, id: string, mode?: string) => line(d, id, mode).crit;
+
+  it('doubles the range as the spell’s own examples say, for 10 minutes a level', () => {
+    // "20 becomes 19-20, 19-20 becomes 17-20, and 18-20 becomes 15-20."
+    for (const [id, before, on] of [
+      ['battleaxe', '×3', '19–20/×3'], ['longsword', '19–20/×2', '17–20/×2'], ['scimitar', '18–20/×2', '15–20/×2'],
+      ['gnome-hooked-hammer', '×3/×4', '19–20/×3/×4'],
+    ]) {
+      const d = hero({ main: id });
+      expect(crit(d, id)).toBe(before);
+      expect(crit(cast(d, KEEN, 5, id), id)).toBe(on);
+    }
+    expect(spellBuffTimer(KEEN, 5, 'x', 'longsword')!.remaining).toBe(500);
+    expect(spellBuffTimer(KEEN, 5, 'x')).toBeNull();
+  });
+
+  it('touches only that weapon, thrown as well as in hand, and leaves its bonuses alone', () => {
+    const d = hero({ main: 'dagger', owned: ['longsword'] });
+    const on = cast(d, KEEN, 5, 'dagger');
+    expect([crit(on, 'dagger'), crit(on, 'dagger', 'thrown'), crit(on, 'longsword')]).toEqual(['17–20/×2', '17–20/×2', '19–20/×2']);
+    expect(numbers(on, 'dagger')).toEqual(numbers(d, 'dagger'));
+    expect(line(on, 'dagger').lentKeen).toBe('keen edge');
+    expect(line(on, 'longsword').lentKeen).toBeUndefined();
+  });
+
+  it('can be cast on piercing and slashing weapons only, and not on a fist', () => {
+    const ids = weapons(hero({ owned: ['heavy-mace', 'morningstar', 'longbow', 'sling'], cls: 'monk' }), KEEN).map((w) => w.id);
+    expect(ids).toContain('longsword');
+    expect(ids).toContain('morningstar'); // bludgeoning and piercing
+    expect(ids).toContain('longbow');     // its arrows
+    for (const id of ['heavy-mace', 'sling', UNARMED_STRIKE_ID]) expect(ids, id).not.toContain(id);
+  });
+
+  it('does not stack with keen, Improved Critical or itself', () => {
+    const keen = hero({ quality: { longsword: { masterwork: true, enhancement: 1, properties: ['keen'] } } });
+    const feat = { ...withDecision(hero({ feats: { 'feat-1': 'improved-critical' } }), 'feat-params', { 'feat-1': 'longsword' }), level: 8 };
+    for (const [name, d] of [['+1 Longsword', keen], ['Longsword', feat]] as const) {
+      expect(crit(d, 'longsword'), name).toBe('17–20/×2');
+      expect(weapons(d, KEEN)).toEqual([{ id: 'longsword', name, noGain: true }]);
+      const on = cast(d, KEEN, 5, 'longsword');
+      expect(crit(on, 'longsword'), name).toBe('17–20/×2');
+      expect(line(on, 'longsword').lentKeen, name).toBeUndefined();
+    }
+    expect(crit(cast(cast(hero(), KEEN, 5, 'longsword', 'a'), KEEN, 9, 'longsword', 'b'), 'longsword')).toBe('17–20/×2');
+  });
+
+  it('runs alongside magic weapon, and each can be moved to another weapon', () => {
+    const d = cast(cast(hero({ owned: ['scimitar'] }), KEEN, 5, 'longsword', 'k'), MAGIC_WEAPON, 5, 'longsword', 'm');
+    expect([crit(d, 'longsword'), ...numbers(d, 'longsword')]).toEqual(['17–20/×2', 9, '1d8+4']);
+    const moved = { ...d, play: moveWeaponBuff(d.play, 'k', 'scimitar') };
+    expect([crit(moved, 'longsword'), crit(moved, 'scimitar'), ...numbers(moved, 'longsword')]).toEqual(['19–20/×2', '15–20/×2', 9, '1d8+4']);
+  });
+
+  it('a scabbard’s is on the blade that was in it, and stays there', () => {
+    const d = hero({ owned: ['scimitar'], worn: ['scabbard-of-keen-edges'] });
+    const play = startWornSpell(d.play, resolve(d).sheet.worn[0], 's', 'longsword');
+    expect(weaponOfTimer(play.timers[0], attacks(d))).toEqual({ weaponId: 'longsword', options: [] });
+    expect(moveWeaponBuff(play, 's', 'scimitar').timers).toEqual(play.timers);
   });
 });

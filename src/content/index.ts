@@ -32,7 +32,7 @@ export { ARMOR_PROPERTIES, armorPropertyById } from './armor-properties';
 export type { ArmorPropertyDef } from './armor-properties';
 export { itemProperty, itemProperties, itemPropertyNames, itemPropertySuffix } from './item-properties';
 export type { ItemPropertyInfo } from './item-properties';
-export { WONDROUS_ITEMS, wondrousItemById, BODY_SLOTS, SLOT_CAPACITY } from './wondrous';
+export { WONDROUS_ITEMS, wondrousItemById, BODY_SLOTS, SLOT_CAPACITY, SCABBARD_BLADES } from './wondrous';
 export type { WondrousItemDef, BodySlot } from './wondrous';
 export type { ConditionDef } from './conditions';
 

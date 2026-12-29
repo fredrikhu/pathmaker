@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { loadCharacter } from '../storage/store';
 import { newCharacter } from '../engine/character';
-import { ABILITIES, abilityMod, emptyPlayState, normalizePlayState, fmtMod, type Ability, type ActionType, type CastingBlock, type CompanionPlayState, type DamageKind, type PlayState, type Timer, type WornSpellPower, type WornWeaponPower } from '../engine/types';
+import { ABILITIES, abilityMod, emptyPlayState, normalizePlayState, fmtMod, type Ability, type ActionType, type CastingBlock, type CompanionPlayState, type DamageKind, type PlayState, type Timer, type WornRecallPower, type WornSpellPower, type WornWeaponPower } from '../engine/types';
 import {
   advanceTime, nextRound, startEncounter, endEncounter, addTimer, removeTimer, rest as restPlay,
   durationLabel, ROUNDS_PER_MINUTE, ROUNDS_PER_HOUR,
@@ -10,8 +10,8 @@ import { consume, unconsume, spendCharges, restoreCharges, restock } from '../en
 import { rollAttack, rollCheck, rollDamage, rollSave, rollMissChance, threatRange, CONCEALMENT, type Concealment, type MetamagicDamageMods } from '../engine/dice';
 import { applyDamage, bypassOptions, ENERGY_TYPES } from '../engine/damage';
 import { vitals, takeLethal, takeNonlethal, heal as healHp } from '../engine/vitals';
-import { allyCastableBuffs, castChoice, defaultCastChoice, moveWeaponBuff, spellBuffTimer, spellDamageAt, spellAttackerTimer, weaponChoices, type CastChoice } from '../engine/buffs';
-import { activateWornItem, setWornUses, startWornSpell } from '../engine/worn-items';
+import { allyCastableBuffs, castChoice, defaultCastChoice, moveWeaponBuff, spellBuffTimer, spellDamageAt, spellAttackerTimer, weaponOfTimer, type CastChoice } from '../engine/buffs';
+import { activateWornItem, recallSpell, setWornUses, startWornSpell } from '../engine/worn-items';
 import { spendAction, resetActions, COMMON_ACTIONS, type ActionCost } from '../engine/actions';
 import { CONDITIONS, conditionById, SPELLS, spellById, spellLevelOn, classById, skillById, METAMAGIC, effectiveSpellLevel, dcSpellLevel, type MetamagicDef } from '../content/index';
 import { useCharacter } from './useCharacter';
@@ -580,15 +580,14 @@ export function PlaySheet({ id }: { id: string }) {
                         {t.effects.map((e) => `${fmtMod(e.value)} ${e.target.replace('attack:', '').replace('damage:weapon', 'weapon damage').replace('save:all', 'saves').replace('skill:all', 'skills').replace(/^skill:(.+)$/, (_, id) => skillById.get(id)?.name ?? id).replace('save:ref', 'Reflex')}${e.condition ? ` ${e.condition}` : ''}`).join(' · ')}
                       </span>
                     ) : null}
-                    {t.weaponEnhancement && (() => {
-                      const { weaponId, bonus } = t.weaponEnhancement;
-                      const weapons = weaponChoices(bonus, sheet.attacks);
-                      // The prepared list casts without asking which weapon, so a spell's target can
-                      // be put right here. A scabbard's cannot: it is the weapon that was drawn.
-                      const canMove = !!t.spellId && weapons.length > 1 && weapons.some((w) => w.id === weaponId);
+                    {(() => {
+                      const on = weaponOfTimer(t, sheet.attacks);
+                      if (!on) return null;
+                      const { weaponId, options: weapons } = on;
+                      const canMove = weapons.length > 1 && weapons.some((w) => w.id === weaponId);
                       return (
                         <span className="text-muted" style={{ fontSize: 11 }}>
-                          {fmtMod(bonus)}{' '}
+                          {t.weaponEnhancement ? fmtMod(t.weaponEnhancement.bonus) : 'doubles'}{' '}
                           {canMove ? (
                             <select className="input" style={{ width: 'auto', maxWidth: '100%', fontSize: 11, padding: '2px 5px' }} aria-label={`Weapon ${t.label} is on`}
                               title="The weapon this was cast on" value={weaponId}
@@ -596,7 +595,7 @@ export function PlaySheet({ id }: { id: string }) {
                               {weapons.map((w) => <option key={w.id} value={w.id} disabled={w.noGain && w.id !== weaponId}>{w.name}{w.noGain ? ' — no gain' : ''}</option>)}
                             </select>
                           ) : (sheet.attacks.find((a) => a.id === weaponId && !a.mode)?.name ?? 'weapon').toLowerCase()}
-                          {' '}attack and damage
+                          {' '}{t.weaponEnhancement ? 'attack and damage' : 'threat range'}
                         </span>
                       );
                     })()}
@@ -921,7 +920,9 @@ export function PlaySheet({ id }: { id: string }) {
                   {atk.properties?.map((p) => (
                     <span key={p} className="tag tag-neutral" style={{ fontSize: 10 }}>{p}</span>
                   ))}
-                  {atk.lentEnhancement && <span className="tag" style={{ fontSize: 10, color: 'var(--color-accent-300)' }}>{atk.lentEnhancement}</span>}
+                  {[atk.lentEnhancement, atk.lentKeen].map((lent) => lent && (
+                    <span key={lent} className="tag" style={{ fontSize: 10, color: 'var(--color-accent-300)' }}>{lent}</span>
+                  ))}
                   <span style={{ flex: 1 }} />
                   {/* Rolling must not also open the breakdown card, hence stopPropagation. */}
                   <RollButton label="d20" title={`Roll to hit at ${fmtMod(atk.bonuses[0])}`}
@@ -1286,9 +1287,12 @@ export function PlaySheet({ id }: { id: string }) {
                     return power.kind === 'weapon' ? (
                       <WornWeaponUse activation={power} used={used} onSet={onSet}
                         onUse={(weaponId, bonus) => applyClock((p) => activateWornItem(p, w, weaponId, bonus, timerId()))} />
+                    ) : power.kind === 'recall' ? (
+                      <WornRecallUse activation={power} used={used} onSet={onSet}
+                        onUse={(spellKey) => applyClock((p) => recallSpell(p, w, spellKey))} />
                     ) : (
                       <WornSpellUse activation={power} used={used} onSet={onSet}
-                        onUse={() => applyClock((p) => startWornSpell(p, w, timerId()))}
+                        onUse={(weaponId) => applyClock((p) => startWornSpell(p, w, timerId(), weaponId))}
                         onStop={(id) => applyClock((p) => removeTimer(p, id))} />
                     );
                   })()}
@@ -1529,17 +1533,54 @@ function CastChoiceSelect({ choice, value, onChange }: { choice: CastChoice; val
   );
 }
 
-/** The controls for a worn item that puts a spell on its wearer. Boots of speed run on a daily
- *  allowance of rounds, so theirs is a switch; bracers of falcon's aim are used once and run out. */
+/** The controls for a pearl of power: which of today's spent spells to prepare again. */
+function WornRecallUse({ activation, used, onUse, onSet }: {
+  activation: WornRecallPower;
+  used: number;
+  onUse: (spellKey: string) => void;
+  onSet: (used: number) => void;
+}) {
+  const [picked, setPicked] = useState('');
+  const { spells, perDay } = activation;
+  const spell = spells.find((s) => s.id === picked) ?? spells[0];
+  const left = perDay - used;
+  const severalClasses = new Set(spells.map((s) => s.classId)).size > 1;
+  const severalLevels = new Set(spells.map((s) => s.level)).size > 1;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+      <PoolTrack used={used} max={perDay} unit="per day" onSet={onSet} onAdjust={(d) => onSet(used + d)} />
+      {left > 0 && (spell ? (
+        <select className="input" style={{ width: 'auto', maxWidth: '100%', fontSize: 11.5, padding: '3px 6px' }} aria-label="Spell to recall"
+          value={spell.id} onChange={(e) => setPicked(e.target.value)}>
+          {spells.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}{severalLevels ? ` (level ${s.level})` : ''}{s.slot === 'bonus' ? ' — bonus slot' : ''}{severalClasses ? ` — ${s.className}` : ''}
+            </option>
+          ))}
+        </select>
+      ) : <span className="text-muted" style={{ fontSize: 11.5 }}>no spell to recall yet: it works on one you prepared and have marked as cast today</span>)}
+      <button className="btn btn-secondary" style={{ fontSize: 11 }} disabled={left <= 0 || !spell}
+        title={left <= 0 ? 'No uses left today — Rest restores it' : spell ? `Prepare ${spell.name} again. Standard action.` : 'Nothing to recall yet'}
+        onClick={() => { if (spell) onUse(spell.id); }}>recall</button>
+    </div>
+  );
+}
+
+/** The controls for a worn item that casts a spell. Boots of speed run on a daily allowance of
+ *  rounds, so theirs is a switch; bracers of falcon's aim are used once and run out; and a scabbard
+ *  of keen edges also asks which blade is in it. */
 function WornSpellUse({ activation, used, onUse, onStop, onSet }: {
   activation: WornSpellPower;
   used: number;
-  onUse: () => void;
+  onUse: (weaponId?: string) => void;
   onStop: (timerId: string) => void;
   onSet: (used: number) => void;
 }) {
-  const { perDay, duration, runningId, spellName, action } = activation;
+  const [picked, setPicked] = useState('');
+  const { perDay, duration, runningId, spellName, action, weapons } = activation;
   const left = perDay - used;
+  const weapon = weapons?.find((w) => w.id === picked && w.gains) ?? weapons?.find((w) => w.gains);
+  const stuck = weapons && !weapon;
   const lasts = duration.unit === 'uses' ? `for ${durationLabel(duration.rounds)}.`
     : 'until you stop it. Each round that ends uses one of the day’s rounds.';
   return (
@@ -1549,8 +1590,18 @@ function WornSpellUse({ activation, used, onUse, onStop, onSet }: {
         <button className="btn btn-secondary" style={{ fontSize: 11 }} title="Switch it off and keep the rounds you have left. The round you started in always counts."
           onClick={() => onStop(runningId)}>stop</button>
       ) : (
-        <button className="btn btn-secondary" style={{ fontSize: 11 }} disabled={left <= 0}
-          title={left <= 0 ? 'Nothing left today — Rest restores it' : `${spellName}, ${lasts}`} onClick={onUse}>use</button>
+        <>
+          {weapons && (weapons.length ? (
+            <select className="input" style={{ width: 'auto', maxWidth: '100%', fontSize: 11.5, padding: '3px 6px' }} aria-label="Blade in the scabbard"
+              value={weapon?.id ?? ''} onChange={(e) => setPicked(e.target.value)}>
+              {!weapon && <option value="">no blade would gain</option>}
+              {weapons.map((w) => <option key={w.id} value={w.id} disabled={!w.gains}>{w.name}{w.gains ? '' : ' — no gain'}</option>)}
+            </select>
+          ) : <span className="text-muted" style={{ fontSize: 11.5 }}>no knife, dagger or sword to put in it</span>)}
+          <button className="btn btn-secondary" style={{ fontSize: 11 }} disabled={left <= 0 || stuck}
+            title={left <= 0 ? 'Nothing left today — Rest restores it' : stuck ? 'Nothing of yours would gain from it' : `${spellName}${weapon ? ` on ${weapon.name}` : ''}, ${lasts}`}
+            onClick={() => onUse(weapon?.id)}>use</button>
+        </>
       )}
       <span className="text-muted" style={{ fontSize: 11.5 }}>{runningId ? `${spellName.toLowerCase()} is on` : `${action} action`}</span>
     </div>

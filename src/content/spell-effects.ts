@@ -51,6 +51,22 @@ export const SPELL_BUFFS: Record<string, SpellBuffDef> = {
     caveat: 'Bypasses damage reduction as a magic weapon only, whatever the bonus. If it was cast on up to 50 arrows, bolts or bullets instead, pick the weapon that fires them; each loses the bonus once used.',
     at: (cl) => ({ rounds: cl * HOUR, effects: [], weaponEnhancement: clamp(Math.floor(cl / 4), 0, 5) }),
   },
+  // Which weapons: "only on piercing or slashing weapons", and never a natural one. `castChoice`
+  // offers those, and the attack line widens the range once however many effects would do it.
+  'keen-edge': {
+    scaling: 'doubles the threat range of one slashing or piercing weapon, for 10 minutes per caster level',
+    caveat: 'Does not stack with keen or Improved Critical. For a weapon that shoots, and for shuriken, it is on up to 50 pieces of ammunition, and each loses it once used.',
+    at: (cl) => ({ rounds: cl * 10 * MINUTE, effects: [], keenWeapon: true }),
+  },
+  // The bonus only matters against three kinds of effect, so it is an annotation on the saves.
+  'remove-sickness': {
+    scaling: '+4 morale on saves against disease, nausea and sickened effects, for 10 minutes per caster level',
+    caveat: 'It also suppresses one you already had. If you are marked sickened or nauseated, switch that condition off while this runs, and back on if it outlasts the spell.',
+    at: (cl) => ({
+      rounds: cl * 10 * MINUTE,
+      effects: [{ target: 'save:all', type: 'morale', value: 4, note: 'Remove Sickness', condition: 'against disease, nausea and sickened effects' }],
+    }),
+  },
   'divine-favor': {
     scaling: '+1 luck per three caster levels (min +1, max +3), for 1 minute',
     caveat: 'The luck bonus does not apply to spell damage.',

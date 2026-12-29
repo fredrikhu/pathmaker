@@ -1209,6 +1209,26 @@ describe('inquisitor and magus spell lists', () => {
   });
 });
 
+describe('spells — Ultimate Magic', () => {
+  it('carries Remove Sickness at 1st level on the lists its own page publishes', () => {
+    // "Level cleric/oracle 1, druid 1, witch 1". The hunter has it through the druid list; the shaman
+    // and paladin list pages do not carry it.
+    const s = C.spellById.get('remove-sickness')!;
+    expect(s.source).toBe('Ultimate Magic');
+    expect([...s.lists].sort()).toEqual(['divine', 'druid', 'hunter', 'witch']);
+    for (const list of s.lists) expect(C.spellLevelOn(s, list), list).toBe(1);
+    // A warpriest prepares from the cleric list, which is where it was reported missing.
+    expect(s.lists).toContain(C.classById.get('warpriest')!.spellcasting!.list);
+  });
+
+  it('Remove Sickness is +4 morale on three kinds of save, for 10 minutes a level', () => {
+    const at = C.spellById.get('remove-sickness')!.buff!.at(3);
+    expect(at.rounds).toBe(300);
+    expect(at.effects).toEqual([{ target: 'save:all', type: 'morale', value: 4, note: 'Remove Sickness',
+      condition: 'against disease, nausea and sickened effects' }]);
+  });
+});
+
 describe('spells — Monster Codex', () => {
   it('carries Ironskin on the five lists its own page publishes', () => {
     const s = C.spellById.get('ironskin')!;
@@ -3659,6 +3679,10 @@ describe('magic item pricing, verified against the published tables', () => {
       'gloves-swimming-climbing': 6_250, 'vest-of-escape': 5_200, 'circlet-of-persuasion': 4_500,
       'boots-striding-springing': 5_500, 'boots-of-speed': 12_000, 'goggles-of-night': 12_000,
       'scabbard-of-vigor': 1_800, 'bracers-falcons-aim': 4_000, 'stone-of-good-luck': 20_000,
+      'scabbard-of-keen-edges': 16_000,
+      'pearl-of-power-1': 1_000, 'pearl-of-power-2': 4_000, 'pearl-of-power-3': 9_000, 'pearl-of-power-4': 16_000,
+      'pearl-of-power-5': 25_000, 'pearl-of-power-6': 36_000, 'pearl-of-power-7': 49_000, 'pearl-of-power-8': 64_000,
+      'pearl-of-power-9': 81_000, 'pearl-of-power-two-spells': 70_000,
     };
     const bad: string[] = [];
     const seen = new Set<string>();

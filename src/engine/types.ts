@@ -165,6 +165,9 @@ export interface Timer {
    *  the weapon's own enhancement or masterwork bonus: the higher applies, they never add.
    *  `source` names it in the weapon's breakdown ("Magic Weapon"); the timer's label when absent. */
   weaponEnhancement?: { weaponId: string; bonus: number; source?: string };
+  /** One weapon whose threat range is doubled while this runs (keen edge). `source` names it on the
+   *  weapon's line. `fixed` marks one a scabbard cast, which is on the blade that was in it. */
+  keenWeapon?: { weaponId: string; source: string; fixed?: true };
   /** A daily allowance of rounds this effect spends as it runs (boots of speed): one from the pool
    *  for each round that ends. `spent` is how many it has used since it was switched on. */
   drawsOn?: { poolId: string; spent: number };
@@ -476,12 +479,19 @@ export interface AttackLine {
    *  bonus has to beat. Present only on what counts as a weapon for a spell like magic weapon, so
    *  not on natural attacks, nor on unarmed strikes other than a monk's or brawler's. */
   ownEnhancement?: number;
+  /** What keen edge would do for this weapon: double its threat range, or nothing because keen or
+   *  Improved Critical already has. Absent when it cannot be cast on it at all, being "only on
+   *  piercing or slashing weapons" and never on a natural one. */
+  keenEdge?: 'doubles' | 'no gain';
+  /** The running effect doubling its threat range right now ("keen edge"). Absent when the weapon's
+   *  own range is already doubled. */
+  lentKeen?: string;
   /** Rules caveats not folded into the numbers (thrown, two-handed Str, TWF penalties…). */
   notes: string[];
 }
 
 /** A worn item's daily power, ready to use from the play mat. */
-export type WornActivation = WornWeaponPower | WornSpellPower;
+export type WornActivation = WornWeaponPower | WornSpellPower | WornRecallPower;
 
 interface WornPowerBase {
   /** The key its uses are tracked under in `play.usedPools`, so Rest restores them. One per item
@@ -516,6 +526,29 @@ export interface WornSpellPower extends WornPowerBase {
   duration: { unit: 'uses'; rounds: number } | { unit: 'rounds' };
   /** The timer it is running on right now, for a power that can be switched off again. */
   runningId?: string;
+  /** For a spell cast on a weapon: the character's weapons the item can hold. `gains` is false when
+   *  the spell would do nothing for it. */
+  weapons?: { id: string; name: string; gains: boolean }[];
+}
+
+/** Prepares a spent spell again (pearl of power). Using it is `recallSpell` in `worn-items.ts`. */
+export interface WornRecallPower extends WornPowerBase {
+  kind: 'recall';
+  /** What it could bring back right now: spells cast today, of a level it still works for. */
+  spells: RecallableSpell[];
+}
+
+/** One spell that was prepared and cast today, and the slot it was in. */
+export interface RecallableSpell {
+  id: string;
+  name: string;
+  /** The level it counts as: that of the slot it needs, so metamagic raises it. */
+  level: number;
+  classId: string;
+  className: string;
+  slotLevel: number;
+  /** Its place among the prepared slots of that level, or the domain/school bonus slot. */
+  slot: number | 'bonus';
 }
 
 /** One natural-attack line on a companion, already carrying the size and primary/secondary math. */

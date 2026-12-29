@@ -22,13 +22,23 @@ export function weaponChoices(bonus: number, attacks: AttackLine[]): CastChoice[
   }]));
 }
 
+/** The character's weapons keen edge can go on, in-hand ones first. */
+export function keenChoices(attacks: AttackLine[]): CastChoice['options'] {
+  return attacks.flatMap((a) => (!a.keenEdge || a.mode ? [] : [{
+    id: a.id,
+    name: `${a.qualityLabel ? `${a.qualityLabel} ` : ''}${a.name}`,
+    ...(a.keenEdge === 'no gain' ? { noGain: true } : {}),
+  }]));
+}
+
 /** The choice a spell needs before it can start running, or null for one that needs none. Takes the
  *  caster level because greater magic weapon's bonus, and so which weapons it would improve, depends
  *  on it. */
 export function castChoice(spell: SpellDef, casterLevel: number, attacks: AttackLine[]): CastChoice | null {
   if (!spell.buff) return null;
   if (spell.buff.param) return spell.buff.param;
-  const bonus = spell.buff.at(Math.max(1, Math.floor(casterLevel))).weaponEnhancement;
+  const { weaponEnhancement: bonus, keenWeapon } = spell.buff.at(Math.max(1, Math.floor(casterLevel)));
+  if (keenWeapon) return { label: 'Weapon', options: keenChoices(attacks) };
   return bonus === undefined ? null : { label: 'Weapon', options: weaponChoices(bonus, attacks) };
 }
 
@@ -39,15 +49,29 @@ export function defaultCastChoice(choice: CastChoice | null): string | undefined
   return choice?.options.find((o) => !o.noGain)?.id;
 }
 
+/** The weapon a running effect is on, and the weapons it could be said to be on. Those are empty when
+ *  it cannot be moved. The prepared list casts without asking which weapon, so a spell's can be put
+ *  right afterwards; a scabbard's is on the weapon that was in it. Null for any other effect. */
+export function weaponOfTimer(t: Timer, attacks: AttackLine[]): { weaponId: string; options: CastChoice['options'] } | null {
+  if (t.weaponEnhancement) {
+    const { weaponId, bonus } = t.weaponEnhancement;
+    return { weaponId, options: t.spellId ? weaponChoices(bonus, attacks) : [] };
+  }
+  if (t.keenWeapon) return { weaponId: t.keenWeapon.weaponId, options: t.keenWeapon.fixed ? [] : keenChoices(attacks) };
+  return null;
+}
+
 /** Say that a running weapon spell was cast on a different weapon, for when the default was the
- *  wrong one. The time already run stands. Only for spells: a scabbard's bonus is on the weapon that
- *  was drawn from it. */
+ *  wrong one. The time already run stands. */
 export function moveWeaponBuff(play: PlayState | undefined, timerId: string, weaponId: string): PlayState {
   const p = normalizePlayState(play);
   return {
     ...p,
-    timers: p.timers.map((t) => (t.id === timerId && t.spellId && t.weaponEnhancement
-      ? { ...t, weaponEnhancement: { ...t.weaponEnhancement, weaponId } } : t)),
+    timers: p.timers.map((t) => {
+      if (t.id !== timerId || !t.spellId) return t;
+      if (t.weaponEnhancement) return { ...t, weaponEnhancement: { ...t.weaponEnhancement, weaponId } };
+      return t.keenWeapon && !t.keenWeapon.fixed ? { ...t, keenWeapon: { ...t.keenWeapon, weaponId } } : t;
+    }),
   };
 }
 
@@ -73,8 +97,9 @@ export function spellBuffTimer(spell: SpellDef, casterLevel: number, id: string,
   // so the label and the effect it drives always agree on what was cast.
   const opts = spell.buff.param?.options;
   const chosen = opts ? (opts.find((o) => o.id === param) ?? opts[0]) : undefined;
-  const { effects, rounds, dr, resistances, absorb, weaponEnhancement } = spell.buff.at(cl, chosen?.id);
+  const { effects, rounds, dr, resistances, absorb, weaponEnhancement, keenWeapon } = spell.buff.at(cl, chosen?.id);
   if (weaponEnhancement !== undefined && (!param || weaponEnhancement <= 0)) return null;
+  if (keenWeapon && !param) return null;
   // "The spell's duration is doubled." A duration of 1 round or longer is all this engine models,
   // so there is no instantaneous case to exclude.
   const extended = metaIds.includes('extend-spell');
@@ -86,6 +111,7 @@ export function spellBuffTimer(spell: SpellDef, casterLevel: number, id: string,
     ...(resistances?.length ? { resistances } : {}),
     ...(absorb ? { absorb: { type: absorb.type, remaining: absorb.amount } } : {}),
     ...(weaponEnhancement && param ? { weaponEnhancement: { weaponId: param, bonus: weaponEnhancement, source: spell.name } } : {}),
+    ...(keenWeapon && param ? { keenWeapon: { weaponId: param, source: spell.name } } : {}),
   };
 }
 

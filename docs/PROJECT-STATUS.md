@@ -6,10 +6,33 @@ phase roadmap. Written so context isn't lost across sessions/compaction. Compani
 
 ## ▶ Resume here (last session end)
 
-**Current state** — branch `main`, **1,403 tests** passing; run
+**Current state** — branch `main`, **1,422 tests** passing; run
 `npx tsc --noEmit && npx vitest run && npm run build` to confirm.
 
-**Latest — more worn items, and boots of speed you can switch on.** All rules and prices read off each
+**Latest — remove sickness, scabbard of keen edges, pearls of power.** Rules and prices read off each
+page on d20pfsrd.
+- **Remove sickness** was reported as impossible to pick on a warpriest. It was simply not in the
+  catalogue: it is from *Ultimate Magic*, and beyond the Core Rulebook only 20 spells had been authored.
+  Now on cleric (so warpriest and oracle), druid, hunter and witch at 1st. It runs as a buff: +4 morale on
+  saves against disease, nausea and sickened effects. Suppressing a condition you already have is a
+  caveat: the chip is switched off by hand.
+- **Keen edge** is calculated. `Timer.keenWeapon` doubles one weapon's threat range, once however many
+  effects would (keen, Improved Critical, two castings). `AttackLine.keenEdge` says what the spell would
+  do for a weapon, and is absent where it cannot be cast (bludgeoning, natural). A two-headed ×3/×4 weapon
+  now widens too; `doubleThreatRange` used to leave it alone.
+- **Scabbard of keen edges** (16,000 gp, slotless): casts it three times a day for 50 minutes (caster
+  level 5th). It offers only the blades it can hold, `SCABBARD_BLADES`: the page says "any knife, dagger,
+  sword, or similar weapon up to and including a greatsword".
+- **Pearls of power** (1,000 gp × spell level², 1st to 9th, and the 70,000 gp two-spell one): **recall**
+  offers the spells marked cast today that the pearl works for, and frees the slot, domain or school bonus
+  slot included. With metamagic a spell counts as the level of the slot it needs, per the FAQ. Not offered
+  to the arcanist, whose preparation is not used up by casting (only the count of castings is tracked), nor
+  to alchemists and investigators, whose extracts are not spells.
+- *Still only described:* aspect of the falcon's 19–20/×3 for bows, which `keenWeapon` does not cover
+  because it names every bow and crossbow and sets the multiplier too. Tests: `weapon-spells.test.ts`,
+  `worn-items.test.ts`.
+
+**Prior — more worn items, and boots of speed you can switch on.** All rules and prices read off each
 item's d20pfsrd page.
 - **Boots of speed** were description-only. **use** on the play mat starts haste, and it runs until
   **stop** or until the day's 10 rounds are gone. A round is counted when it ends (`Timer.drawsOn`, spent
@@ -28,9 +51,7 @@ item's d20pfsrd page.
   of each bonus ("Multiple haste effects don't stack"); two hastes used to add +2 to attack and AC. And
   haste's +30 ft is an enhancement bonus, as the spell says, so it no longer adds to longstrider or
   expeditious retreat.
-- *Next in line:* scabbard of keen edges (16,000 gp; needs a running effect that widens one weapon's
-  threat range, which *keen edge* would use too) and pearls of power (have to restore a spent prepared
-  slot). Tests: `worn-items.test.ts`, and "worn magic items" in `resolve.test.ts`.
+- Tests: `worn-items.test.ts`, and "worn magic items" in `resolve.test.ts`.
 
 **Prior — magic weapon and greater magic weapon are calculated.** Both were description-only. They now
 run like any other buff, on one weapon: +1 for 1 minute per caster level, and +1 per four caster levels

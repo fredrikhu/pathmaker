@@ -51,7 +51,21 @@ export type WornPowerDef =
       /** What it costs to switch on. A command word is a standard action. */
       action: 'free' | 'standard';
       duration: { unit: 'uses'; rounds: number } | { unit: 'rounds' };
-    };
+      /** For a spell cast on a weapon: the ids of the weapons the item can hold. */
+      holds?: readonly string[];
+    }
+  /** Prepares again a spell that was prepared and cast today, of one of these spell levels. With
+   *  more than one use a day, each use has to be on a different level. */
+  | { kind: 'recall'; perDay: number; levels: readonly number[] };
+
+/** "Any knife, dagger, sword, or similar weapon up to and including a greatsword." A two-bladed
+ *  sword is left out: neither end of it goes in a scabbard. */
+export const SCABBARD_BLADES = [
+  'dagger', 'kukri', 'short-sword', 'longsword', 'scimitar', 'rapier', 'bastard-sword', 'falchion',
+  'elven-curve-blade', 'greatsword',
+] as const;
+
+const ORDINAL = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
 
 /** Ability-boosting items: enhancement bonus, +2/+4/+6, priced bonus² × 1,000. */
 function abilityItems(idBase: string, name: string, slot: BodySlot, ability: Ability, abilityName: string): WondrousItemDef[] {
@@ -267,6 +281,44 @@ export const WONDROUS_ITEMS: WondrousItemDef[] = [
         { bonus: 4, rounds: 1 }, { bonus: 3, rounds: 3 }, { bonus: 2, rounds: 5 }, { bonus: 1, rounds: 10 },
       ],
     },
+  },
+  {
+    id: 'scabbard-of-keen-edges',
+    name: 'Scabbard of keen edges',
+    slot: 'slotless',
+    cost: 16_000,
+    bonus: 0,
+    tiered: false,
+    desc: 'Three times per day on command, casts keen edge on the knife, dagger or sword in it, up to the size of a greatsword: the blade’s threat range is doubled for 50 minutes. Does not stack with keen or Improved Critical.',
+    effects: [],
+    // Caster level 5th, and keen edge lasts 10 minutes a level.
+    activation: {
+      kind: 'spell', spellId: 'keen-edge', casterLevel: 5, action: 'standard', perDay: 3,
+      duration: { unit: 'uses', rounds: 500 }, holds: SCABBARD_BLADES,
+    },
+  },
+  // ---- Pearls of power, spell level² × 1,000 ----
+  ...ORDINAL.map((nth, i): WondrousItemDef => ({
+    id: `pearl-of-power-${i + 1}`,
+    name: `Pearl of power (${nth})`,
+    slot: 'slotless',
+    cost: (i + 1) ** 2 * 1_000,
+    bonus: 0,
+    tiered: false,
+    desc: `Once per day on command, recall one ${nth}-level spell you prepared and cast that day: it is prepared again, as if it had not been cast.`,
+    effects: [],
+    activation: { kind: 'recall', perDay: 1, levels: [i + 1] },
+  })),
+  {
+    id: 'pearl-of-power-two-spells',
+    name: 'Pearl of power (two spells)',
+    slot: 'slotless',
+    cost: 70_000,
+    bonus: 0,
+    tiered: false,
+    desc: 'Twice per day on command, recall one spell of 6th level or lower that you prepared and cast that day, a different spell level each time: it is prepared again, as if it had not been cast.',
+    effects: [],
+    activation: { kind: 'recall', perDay: 2, levels: [1, 2, 3, 4, 5, 6] },
   },
 ];
 

@@ -4,7 +4,7 @@ import type {
   Resolution, Sheet, SlotOption, Stat,
 } from './types';
 import { armorSlowedSpeed } from './types';
-import type { AttackLine, BlessingsBlock, BreakdownLine, CastingBlock, CompanionBlock, ConditionalBonus, DamageReduction, Defenses, EnergyAbsorption, EnergyResistance, GrantedFeat, InventoryItem, PlayState, ProgressionRow, ResourcePool, SpellLikeAbility } from './types';
+import type { AttackLine, BlessingsBlock, BreakdownLine, CastingBlock, CompanionBlock, ConditionalBonus, DamageReduction, Defenses, EnergyAbsorption, EnergyResistance, GrantedFeat, InventoryItem, PlayState, ProgressionRow, RecallableSpell, ResourcePool, SpellLikeAbility } from './types';
 import { resolveCompanion, type CompanionContext } from './companion';
 import { ABILITIES, abilityMod, abilitiesWithEffects } from './types';
 import { evalPredicate, explainFailure, type PredicateCtx } from './predicates';
@@ -797,11 +797,47 @@ function wornItemsWithStatus(doc: CharacterDoc): { item: C.WondrousItemDef; acti
   });
 }
 
+/** Where a pearl of power that recalls two spells notes a level it has already recalled today, among
+ *  the other daily uses so that Rest clears it: its two spells have to be of different levels. */
+export const recalledLevelKey = (poolId: string, level: number | ''): string => `${poolId}:level-${level}`;
+
+/** The spells prepared and cast today, one entry for each that differs, for a pearl of power to bring
+ *  back. A spell "counts as the level of the spell slot necessary to cast it", so an empowered 1st-
+ *  level spell needs a 3rd-level pearl. Left out are the arcanist, whose preparation is not used up by
+ *  casting, and alchemists and investigators, whose extracts are not spells. */
+function spentSpells(play: PlayState | undefined, casting: CastingBlock[]): RecallableSpell[] {
+  const out: RecallableSpell[] = [];
+  const seen = new Set<string>();
+  for (const { classId, className, kind, list, preparedPerLevel, slots = [], bonusSlot } of casting) {
+    if (kind === 'spontaneous' || preparedPerLevel || list === 'alchemist') continue;
+    const add = (slotLevel: number, slot: number | 'bonus', spellId: string | undefined, meta: string[]) => {
+      const spell = spellId ? C.spellById.get(spellId) : undefined;
+      if (!spell) return;
+      const level = slot === 'bonus' ? slotLevel
+        : Math.min(slotLevel, C.effectiveSpellLevel(C.spellLevelOn(spell, list), meta, slotLevel));
+      const name = [...meta.map((m) => C.metamagicById.get(m)?.name).filter(Boolean), spell.name].join(' ');
+      const key = [classId, slotLevel, slot === 'bonus', name].join('|');
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ id: `${classId}:${slotLevel}:${slot}`, name, level, classId, className, slotLevel, slot });
+    };
+    for (let l = 1; l < slots.length; l++) {
+      for (const i of [...(play?.castPrepared?.[classId]?.[l] ?? [])].sort((a, b) => a - b)) {
+        if (i < slots[l]) add(l, i, play?.prepared?.[classId]?.[l]?.[i], play?.preparedMeta?.[classId]?.[l]?.[i] ?? []);
+      }
+      if (bonusSlot && play?.castBonus?.[classId]?.[l]) add(l, 'bonus', play?.preparedBonus?.[classId]?.[l], []);
+    }
+  }
+  return out;
+}
+
 /** The worn items as the sheet shows them. An item with a daily power also carries what the play mat
  *  needs to use it. A scabbard's weapons are the ones with a melee line, since it holds a weapon you
  *  draw to fight with, not a bow. Which of those it really fits (a quarterstaff?) is the table's
  *  call. */
-function wornBlock(doc: CharacterDoc, weaponLines: AttackLine[]): Sheet['worn'] {
+function wornBlock(doc: CharacterDoc, weaponLines: AttackLine[], casting: CastingBlock[]): Sheet['worn'] {
+  const spent = spentSpells(doc.play, casting);
+  const named = (a: AttackLine) => `${a.qualityLabel ? `${a.qualityLabel} ` : ''}${a.name}`;
   const copies = new Map<string, number>();
   return wornItemsWithStatus(doc).map(({ item, active }) => {
     const base = { id: item.id, name: item.name, slot: item.slot, cost: item.cost, desc: item.desc, active };
@@ -812,16 +848,29 @@ function wornBlock(doc: CharacterDoc, weaponLines: AttackLine[]): Sheet['worn'] 
     copies.set(item.id, copy + 1);
     const poolId = `worn:${item.id}:${copy}`;
     if (power.kind === 'spell') {
+      const { holds, ...rest } = power;
       const runningId = doc.play?.timers?.find((t) => t.drawsOn?.poolId === poolId)?.id;
       return { ...base, activation: {
-        ...power, poolId, spellName: C.spellById.get(power.spellId)?.name ?? power.spellId, ...(runningId ? { runningId } : {}),
+        ...rest, poolId, spellName: C.spellById.get(power.spellId)?.name ?? power.spellId, ...(runningId ? { runningId } : {}),
+        ...(holds ? {
+          weapons: weaponLines.filter((a) => a.keenEdge && !a.mode && holds.includes(a.id)).map((a) => ({
+            id: a.id, name: named(a), gains: a.keenEdge === 'doubles',
+          })),
+        } : {}),
+      } };
+    }
+    if (power.kind === 'recall') {
+      const usedPools = doc.play?.usedPools ?? {};
+      return { ...base, activation: {
+        kind: 'recall', poolId, perDay: power.perDay,
+        spells: spent.filter((s) => power.levels.includes(s.level) && !usedPools[recalledLevelKey(poolId, s.level)]),
       } };
     }
     const weapons = weaponLines
       .filter((a) => a.kind === 'melee' && !a.mode && a.slot !== 'unarmed')
       .map((a) => ({
         id: a.id,
-        name: `${a.qualityLabel ? `${a.qualityLabel} ` : ''}${a.name}`,
+        name: named(a),
         choices: power.weaponEnhancement.map((c) => ({ ...c, gains: c.bonus > (a.ownEnhancement ?? 0) })),
       }));
     return { ...base, activation: { kind: 'weapon', poolId, perDay: power.perDay, weapons } };
@@ -1620,7 +1669,7 @@ export function resolve(doc: CharacterDoc): Resolution {
     grantedFeats: allGrantedFeats(dec, level, (doc.decisions['feat-params'] as Record<string, string>) ?? {}),
     feats: featIds,
     inventory,
-    worn: wornBlock(doc, weaponLines),
+    worn: wornBlock(doc, weaponLines, casting),
     ...gatherInnate(dec, level, mods.cha),
     ...(blessings ? { blessings } : {}),
     // A familiar reads most of its block off its master, so this has to come after the character's
@@ -1778,10 +1827,11 @@ function buildInventory(doc: CharacterDoc): InventoryItem[] {
   return out.sort((x, y) => rank(x) - rank(y) || x.name.localeCompare(y.name));
 }
 
-/** Double a weapon's threat range for keen: "×2" → "19–20/×2", "19–20/×2" → "17–20/×2".
+/** Double a weapon's threat range for keen: "×2" → "19–20/×2", "19–20/×2" → "17–20/×2". A weapon with
+ *  a multiplier for each head ("×3/×4") keeps both.
  *  The multiplier is untouched — keen widens the range, it never raises the multiplier. */
 export function doubleThreatRange(crit: string): string {
-  const m = crit.match(/^(?:(\d+)\s*[–-]\s*20\s*\/\s*)?(×\d+)$/);
+  const m = crit.match(/^(?:(\d+)\s*[–-]\s*20\s*\/\s*)?(×\d+(?:\/×\d+)?)$/);
   if (!m) return crit;
   const low = m[1] ? Number(m[1]) : 20;
   const widened = 20 - (20 - low + 1) * 2 + 1; // 20 → 19–20; 19 → 17–20; 18 → 15–20
@@ -2212,8 +2262,14 @@ function weaponAttacks(doc: CharacterDoc, stats: Record<string, Stat>, bab: numb
     const damage = extraDice.length ? `${baseDamage} + ${extraDice.join(' + ')}` : baseDamage;
     // Keen and Improved Critical both double the threat range, and never together — applying
     // doubleThreatRange once when either is present is exactly the "does not stack" rule.
-    const widensThreat = Boolean(fb?.doublesThreat) || props.some((p) => p.doublesThreat);
-    const crit = widensThreat ? doubleThreatRange(w.crit) : w.crit;
+    // Keen edge running on it is a third way to the same doubling.
+    const ownKeen = Boolean(fb?.doublesThreat) || props.some((p) => p.doublesThreat);
+    const lentKeen = (doc.play?.timers ?? []).find((t) => t.keenWeapon?.weaponId === w.id)?.keenWeapon?.source;
+    const crit = ownKeen || lentKeen ? doubleThreatRange(w.crit) : w.crit;
+    if (lentKeen) {
+      notes.push(ownKeen ? `${lentKeen}: no effect, since this weapon’s threat range is already doubled and that does not stack.`
+        : `${lentKeen}: threat range doubled while it runs — ${crit} rather than ${w.crit}.`);
+    }
     // Every ability on the weapon says its piece here. The three that change the numbers used to
     // pass silently — the extra dice landed in the damage string, keen widened the crit and speed
     // inserted a repeated attack bonus, with nothing on the line admitting why — so each one now
@@ -2253,6 +2309,8 @@ function weaponAttacks(doc: CharacterDoc, stats: Record<string, Stat>, bab: numb
       ...(props.length ? { properties: props.map((p) => p.name) } : {}),
       ...(own && !own.countsAsWeapon ? {} : { ownEnhancement: qb.damage }),
       ...(lentAttack || lentDamage ? { lentEnhancement: `+${lent!.bonus} ${lent!.label.toLowerCase()}` } : {}),
+      ...(/[PS]/.test(w.dmgType) && (!own || own.countsAsWeapon) ? { keenEdge: ownKeen ? 'no gain' as const : 'doubles' as const } : {}),
+      ...(lentKeen && !ownKeen ? { lentKeen: lentKeen.toLowerCase() } : {}),
       notes,
     };
     lines.push(line);

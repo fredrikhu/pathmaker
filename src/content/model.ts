@@ -671,6 +671,8 @@ export interface SpellBuffDef {
      *  a cast-time choice, but from what the character owns, so it is not a fixed `param` list:
      *  `castChoice` in `engine/buffs.ts` offers it. */
     weaponEnhancement?: number;
+    /** Doubles one weapon's threat range (keen edge), the weapon again a cast-time choice. */
+    keenWeapon?: true;
   };
   /** How the spell scales, in words, for the play sheet's cast button. */
   scaling: string;
@@ -722,7 +724,7 @@ export type SpellList =
 
 /** A non-Core source book. One entry per book we have actually authored from, so a typo is a
  *  typecheck failure rather than a spell that silently escapes the Core audit. */
-export type SpellSource = 'APG' | 'Monster Codex';
+export type SpellSource = 'APG' | 'Ultimate Magic' | 'Monster Codex';
 
 export interface SpellDef {
   id: string;

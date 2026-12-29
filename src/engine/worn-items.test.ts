@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { newCharacter, withDecision } from './character';
 import { resolve } from './resolve';
 import { addTimer, advanceTime, nextRound, removeTimer, rest } from './clock';
-import { activateWornItem, setWornUses, startWornSpell } from './worn-items';
+import { activateWornItem, recallSpell, setWornUses, startWornSpell } from './worn-items';
 import { spellBuffTimer } from './buffs';
-import { emptyPlayState, type CharacterDoc, type PlayState, type WornWeaponPower } from './types';
+import { emptyPlayState, type CharacterDoc, type PlayState, type WornRecallPower, type WornSpellPower, type WornWeaponPower } from './types';
 import * as C from '../content/index';
 
 // The scabbard of vigor's use button (Advanced Player's Guide). "Once per day, as part of the action
@@ -308,13 +308,146 @@ describe('the same spell twice', () => {
 });
 
 describe('worn items that act as a spell name one the engine can run', () => {
-  it('every one resolves to a buff with bonuses and needs no choice', () => {
+  it('every one resolves to a buff that does something, and asks only for a weapon it can hold', () => {
     for (const item of C.WONDROUS_ITEMS) {
       if (item.activation?.kind !== 'spell') continue;
       const buff = C.spellById.get(item.activation.spellId)?.buff;
       expect(buff, item.id).toBeDefined();
       expect(buff!.param, item.id).toBeUndefined();
-      expect(buff!.at(item.activation.casterLevel).effects.length, item.id).toBeGreaterThan(0);
+      const at = buff!.at(item.activation.casterLevel);
+      expect(at.effects.length > 0 || at.keenWeapon, item.id).toBeTruthy();
+      expect(!!item.activation.holds, item.id).toBe(!!at.keenWeapon);
     }
+  });
+});
+
+describe('scabbard of keen edges: keen edge on the blade in it, three times a day', () => {
+  const armed = (owned: string[], extra: { quality?: Record<string, unknown> } = {}): CharacterDoc => {
+    const d = fighter({ worn: ['scabbard-of-keen-edges'] });
+    return {
+      ...(extra.quality ? withDecision(d, 'item-quality', extra.quality) : d),
+      purchases: Object.fromEntries(owned.map((id) => [id, 1])), equipped: { armor: null, mainHand: owned[0], offHand: null },
+    };
+  };
+  const scabbard = (d: CharacterDoc) => resolve(d).sheet.worn[0];
+  const put = (d: CharacterDoc, weaponId?: string): CharacterDoc =>
+    ({ ...d, play: startWornSpell(d.play, scabbard(d), `t${nextId++}`, weaponId) });
+  const crit = (d: CharacterDoc, id: string) => resolve(d).sheet.attacks.find((a) => a.id === id)!.crit;
+
+  it('holds knives, daggers and swords up to a greatsword, and nothing else', () => {
+    const held = (scabbard(armed(['longsword', 'dagger', 'greatsword', 'battleaxe', 'spear', 'longbow', 'light-mace', 'two-bladed-sword'])).activation as WornSpellPower).weapons!;
+    expect(held.map((w) => w.id).sort()).toEqual(['dagger', 'greatsword', 'longsword']);
+    // Every weapon it names exists and is one keen edge can be cast on.
+    for (const id of C.SCABBARD_BLADES) {
+      expect(C.weaponById.get(id), id).toBeDefined();
+      expect(C.weaponById.get(id)!.dmgType, id).toMatch(/[PS]/);
+      expect(C.weaponById.get(id)!.hands, id).not.toBe('ranged');
+    }
+  });
+
+  it('doubles that blade’s threat range for 50 minutes, three times a day', () => {
+    let d = armed(['longsword', 'dagger']);
+    expect([crit(d, 'longsword'), crit(d, 'dagger')]).toEqual(['19–20/×2', '19–20/×2']);
+    d = put(d, 'longsword');
+    expect([crit(d, 'longsword'), crit(d, 'dagger')]).toEqual(['17–20/×2', '19–20/×2']);
+    expect(d.play!.timers[0]).toMatchObject({ label: 'Scabbard of keen edges', remaining: 500 });
+    d = put(put(d, 'dagger'), 'dagger');
+    expect(crit(d, 'dagger')).toBe('17–20/×2');
+    expect(put(d, 'longsword').play!.timers).toHaveLength(3); // a fourth use does nothing
+    expect(crit(after(d, (p) => advanceTime(p, 500)), 'longsword')).toBe('19–20/×2');
+  });
+
+  it('is not spent without a blade, on one it cannot hold, or on one already keen', () => {
+    const d = armed(['longsword', 'battleaxe'], { quality: { longsword: { masterwork: true, enhancement: 1, properties: ['keen'] } } });
+    expect((scabbard(d).activation as WornSpellPower).weapons).toEqual([{ id: 'longsword', name: '+1 Longsword', gains: false }]);
+    for (const id of [undefined, 'battleaxe', 'longsword'])
+      expect([put(d, id).play!.timers, put(d, id).play!.usedPools], String(id)).toEqual([[], {}]);
+  });
+});
+
+// ---- Pearls of power ----
+
+type Slots = Record<number, string[]>;
+/** A caster with these spells prepared, and the slots in `cast` (level → indices) spent. */
+function caster(cls: string, level: number, pearls: string[], prepared: Slots, cast: Record<number, number[]>, play: Partial<PlayState> = {}): CharacterDoc {
+  let d = newCharacter('t-pearl', 'Seelah');
+  d = withDecision(d, 'ability-base', { str: 10, dex: 10, con: 10, int: 18, wis: 18, cha: 18 });
+  d = withDecision(d, 'race', 'human');
+  d = withDecision(d, 'floating-bonus', ['wis']);
+  d = withDecision(d, 'alignment', 'LG');
+  d = withDecision(d, 'class', cls);
+  d = withDecision(d, 'worn-items', pearls);
+  return { ...d, level, play: { ...emptyPlayState(), prepared: { [cls]: prepared }, castPrepared: { [cls]: cast }, ...play } };
+}
+const pearl = (d: CharacterDoc, index = 0) => resolve(d).sheet.worn[index].activation as WornRecallPower;
+const names = (d: CharacterDoc, index = 0) => pearl(d, index).spells.map((s) => s.name);
+const recall = (d: CharacterDoc, name: string, index = 0): CharacterDoc => ({
+  ...d, play: recallSpell(d.play, resolve(d).sheet.worn[index], pearl(d, index).spells.find((s) => s.name === name)?.id ?? 'none'),
+});
+
+describe('pearl of power: prepares again one spell of its level that was cast today', () => {
+  const warpriest = (pearls = ['pearl-of-power-1'], play: Partial<PlayState> = {}) => caster('warpriest', 7, pearls,
+    { 1: ['remove-sickness', 'bless', 'divine-favor'], 2: ['aid', 'bulls-strength'] }, { 1: [0, 1], 2: [0] }, play);
+
+  it('offers what was cast at that level, not what is still prepared or of another level', () => {
+    expect(names(warpriest())).toEqual(['Remove Sickness', 'Bless']);
+    expect(names(warpriest(['pearl-of-power-2']))).toEqual(['Aid']);
+    expect(names(warpriest(['pearl-of-power-3']))).toEqual([]);
+  });
+
+  it('frees that slot alone, once a day, and rest gives the use back', () => {
+    const d = recall(warpriest(), 'Remove Sickness');
+    expect(d.play!.castPrepared).toEqual({ warpriest: { 1: [1], 2: [0] } });
+    expect(d.play!.prepared).toEqual(warpriest().play!.prepared);
+    expect(recall(d, 'Bless').play).toEqual(d.play);
+    expect(after(d, (p) => rest(p, 7)).play!.usedPools).toEqual({});
+  });
+
+  it('two pearls of one level are two uses', () => {
+    const d = recall(recall(warpriest(['pearl-of-power-1', 'pearl-of-power-1']), 'Bless', 0), 'Remove Sickness', 1);
+    expect(d.play!.castPrepared!.warpriest[1]).toEqual([]);
+  });
+
+  it('leaves the effect of the first casting running', () => {
+    const on = withSpell(warpriest(), 'bless', 7);
+    expect(recall(on, 'Bless').play!.timers).toEqual(on.play!.timers);
+  });
+
+  it('counts a spell with metamagic as the level of the slot it needs', () => {
+    // An empowered 1st-level spell takes a 3rd-level slot: "counts as a 3rd-level spell for ... a
+    // pearl of power". A plain 1st-level spell put in a higher slot needs only a 1st-level one.
+    const d = (n: number) => caster('wizard', 9, [`pearl-of-power-${n}`], { 3: ['burning-hands', 'magic-missile'] }, { 3: [0, 1] },
+      { preparedMeta: { wizard: { 3: { 0: ['empower-spell'] } } } });
+    expect(names(d(3))).toEqual(['Empower Burning Hands']);
+    expect(names(d(1))).toEqual(['Magic Missile']);
+    expect(recall(d(3), 'Empower Burning Hands').play!.castPrepared!.wizard[3]).toEqual([1]);
+  });
+
+  it('can bring back a domain spell in its bonus slot', () => {
+    let d = caster('cleric', 5, ['pearl-of-power-1'], { 1: ['bless'] }, { 1: [] },
+      { preparedBonus: { cleric: { 1: 'magic-weapon' } }, castBonus: { cleric: { 1: true } } });
+    d = withDecision(d, 'class-choices', { domains: ['war', 'good'] });
+    expect(pearl(d).spells).toMatchObject([{ name: 'Magic Weapon', level: 1, slot: 'bonus' }]);
+    expect(recall(d, 'Magic Weapon').play!.castBonus!.cleric[1]).toBe(false);
+  });
+
+  it('the two-spell pearl recalls two, each of a different level, 6th or lower', () => {
+    const d = warpriest(['pearl-of-power-two-spells']);
+    expect(names(d)).toEqual(['Remove Sickness', 'Bless', 'Aid']);
+    const once = recall(d, 'Bless');
+    expect(names(once)).toEqual(['Aid']); // 1st level has been used
+    const twice = recall(once, 'Aid');
+    expect(twice.play!.castPrepared).toEqual({ warpriest: { 1: [0], 2: [] } });
+    expect(twice.play!.usedPools['worn:pearl-of-power-two-spells:0']).toBe(2);
+    // Giving a use back by hand opens the levels again; a night's rest does too.
+    expect(names({ ...once, play: setWornUses(once.play, pearl(once), 0) })).toEqual(['Remove Sickness', 'Aid']);
+    const high = caster('cleric', 15, ['pearl-of-power-two-spells'], { 6: ['heal'], 7: ['destruction'] }, { 6: [0], 7: [0] });
+    expect(names(high)).toEqual(['Heal']);
+  });
+
+  it('offers nothing to those who do not use up prepared spells', () => {
+    expect(names(fighter({ worn: ['pearl-of-power-1'] }))).toEqual([]);
+    for (const cls of ['sorcerer', 'arcanist', 'alchemist'])
+      expect(names(caster(cls, 7, ['pearl-of-power-1'], { 1: ['shield'] }, { 1: [0] })), cls).toEqual([]);
   });
 });
