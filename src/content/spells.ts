@@ -1,6 +1,7 @@
 import type { SpellDef, SpellList } from './model';
 import { SPELL_ALIGNMENTS } from './spell-alignments';
 import { SPELL_ATTACKERS, SPELL_BUFFS, SPELL_DAMAGE } from './spell-effects';
+import { CASTERS_ALIGNMENT, SPELL_SUMMONS } from './summons';
 
 // Level 0-1 spells across the arcane/divine/druid/bard lists. Enough to exercise the
 // spells step (filtering, opposition markers, spellbook picks) for the elf-wizard seed.
@@ -1174,6 +1175,9 @@ for (const s of SPELLS) {
   if (damage) s.damage = damage;
   const alignments = SPELL_ALIGNMENTS[s.id];
   if (alignments) s.alignments = alignments;
+  if (CASTERS_ALIGNMENT.has(s.id)) s.castersAlignment = true;
+  const summons = SPELL_SUMMONS[s.id];
+  if (summons) s.summons = summons;
   const attacker = SPELL_ATTACKERS[s.id];
   if (attacker) s.attacker = attacker;
   // Overlay the lists that are drawn from other lists rather than authored per spell: witch, and

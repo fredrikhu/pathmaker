@@ -8,7 +8,7 @@ import type { AttackLine, BlessingsBlock, BreakdownLine, CastingBlock, Companion
 import { resolveCompanion, type CompanionContext } from './companion';
 import { ABILITIES, abilityMod, abilitiesWithEffects } from './types';
 import { evalPredicate, explainFailure, type PredicateCtx } from './predicates';
-import { opposedSpell } from './spell-alignment';
+import { opposedAlignments, opposedSpell } from './spell-alignment';
 import { stack, type Contribution } from './stack';
 import {
   armorCheckPenaltyReduction, armorQualityBonus, compositeBowEffect, qualityCost, qualityPrefix,
@@ -1529,14 +1529,20 @@ export function resolve(doc: CharacterDoc): Resolution {
       for (let L = 1; L <= 9; L++) {
         allowedByLevel[L] = [...new Set(doms.map((d) => d.spells[L - 1]).filter((x): x is string => !!x))];
       }
-      bonusSlot = { kind: 'domain', label: 'Domain', allowedByLevel };
+      const aligned = doms.map((d) => C.ALIGNMENT_DOMAINS[d.id]).filter(Boolean);
+      bonusSlot = {
+        kind: 'domain', label: 'Domain', allowedByLevel,
+        ...(aligned.length ? { onlyAligned: { 'summon-monster-ix': aligned } } : {}),
+      };
     } else if (isSpecialist) {
       const schoolName = C.schoolById.get((dec.classChoices['school'] ?? [])[0])?.name ?? 'School';
       bonusSlot = { kind: 'school', label: schoolName, school: schoolName };
     }
+    const deity = C.deityById.get(dec.deityId ?? '');
+    const barred = opposedAlignments(c.klass, dec.alignment, deity);
     const opposedSpells: NonNullable<CastingBlock['opposedSpells']> = {};
     for (const s of C.SPELLS) {
-      const clash = opposedSpell(s, c.klass, dec.alignment, C.deityById.get(dec.deityId ?? ''));
+      const clash = opposedSpell(s, c.klass, dec.alignment, deity);
       if (clash) opposedSpells[s.id] = clash;
     }
     return [{
@@ -1555,6 +1561,7 @@ export function resolve(doc: CharacterDoc): Resolution {
       // Each class's DC uses its own casting ability.
       dcBase: 10 + mods[csc.ability],
       ...(Object.keys(opposedSpells).length ? { opposedSpells } : {}),
+      ...(barred.length ? { opposedAlignments: barred } : {}),
       ...(bonusSlot ? { bonusSlot } : {}),
       ...(csc.diminished ? { diminished: true } : {}),
       ...(csc.diminishedKnown ? { diminishedKnown: true } : {}),

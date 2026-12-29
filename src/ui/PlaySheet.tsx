@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { loadCharacter } from '../storage/store';
 import { newCharacter } from '../engine/character';
-import { ABILITIES, abilityMod, emptyPlayState, normalizePlayState, fmtMod, type Ability, type ActionType, type CastingBlock, type CompanionPlayState, type DamageKind, type OpposedSpell, type PlayState, type Timer, type WornRecallPower, type WornSpellPower, type WornWeaponPower } from '../engine/types';
+import { ABILITIES, abilityMod, emptyPlayState, normalizePlayState, fmtMod, type Ability, type ActionType, type Alignment, type CastingBlock, type CompanionPlayState, type DamageKind, type OpposedSpell, type PlayState, type Timer, type WornRecallPower, type WornSpellPower, type WornWeaponPower } from '../engine/types';
 import {
   advanceTime, nextRound, startEncounter, endEncounter, addTimer, removeTimer, rest as restPlay,
   durationLabel, ROUNDS_PER_MINUTE, ROUNDS_PER_HOUR,
@@ -17,6 +17,7 @@ import { CONDITIONS, conditionById, SPELLS, spellById, spellLevelOn, castableBy,
 import { useCharacter } from './useCharacter';
 import { useTip } from './Tooltip';
 import { spellCard, spellLevelLabel, spellStatLine } from './spellInfo';
+import { SummonList } from './SummonList';
 import type { SpellDef } from '../content/model';
 import { navigate } from './App';
 import { ThemeToggle } from './ThemeToggle';
@@ -186,6 +187,7 @@ export function PlaySheet({ id }: { id: string }) {
     usedSlots: { ...p.usedSlots, [cls]: { ...p.usedSlots[cls], [l]: Math.max(0, v) } },
   }));
 
+  const alignment = (doc.decisions['alignment'] as Alignment | null) ?? null;
   const rawBook = doc.decisions['spell-picks'];
   const spellbook: Record<number, string[]> = Array.isArray(rawBook) ? { 1: rawBook as string[] } : ((rawBook as Record<number, string[]>) ?? {});
 
@@ -1019,7 +1021,7 @@ export function PlaySheet({ id }: { id: string }) {
                 and it spends a slot of the raised effective level. */}
             {!isPrepared && ownedMeta.length > 0 && (
               <MetamagicSpontaneousTool
-                block={block} ownedMeta={ownedMeta}
+                block={block} ownedMeta={ownedMeta} alignment={alignment}
                 usedAt={(l) => usedAt(cls, l)}
                 spend={(l) => setUsed(cls, l, usedAt(cls, l) + 1)}
                 rollDamageFor={rollDamageFor}
@@ -1115,6 +1117,7 @@ export function PlaySheet({ id }: { id: string }) {
                                   sits under it — hover or tap for the full text. */}
                               {sp && <SpellBlurb sp={sp} kicker="Prepared spell" level={baseLvl} />}
                               {opposed && <OpposedNote opposed={opposed} />}
+                              {sp && !opposed && <SummonList sp={sp} block={block} alignment={alignment} indent={2} />}
                               {/* Metamagic chips: toggle the feats you own onto this prepared spell. A
                                   lower-level spell raised to this slot's level "fits"; over it warns. */}
                               {ownedMeta.length > 0 && filled && (
@@ -1184,6 +1187,7 @@ export function PlaySheet({ id }: { id: string }) {
                           </div>
                           {sp && <SpellBlurb sp={sp} kicker="Bonus slot" level={csList ? spellLevelOn(sp, csList) : null} indent={68} />}
                           {opposed && <OpposedNote opposed={opposed} indent={68} />}
+                          {sp && !opposed && <SummonList sp={sp} block={block} alignment={alignment} inBonusSlot indent={68} />}
                           </div>
                         );
                       })()}
@@ -1665,9 +1669,10 @@ function WornWeaponUse({ activation, used, onUse, onSet }: {
 /** Spontaneous casters apply metamagic at cast time: pick a known spell, toggle the metamagic feats
  *  you own, and spend a slot of the raised effective level (blocked when it exceeds your max level
  *  or no such slot is free). */
-function MetamagicSpontaneousTool({ block, ownedMeta, usedAt, spend, rollDamageFor, dmgModsFrom, castRunning, saveDc }: {
+function MetamagicSpontaneousTool({ block, ownedMeta, alignment, usedAt, spend, rollDamageFor, dmgModsFrom, castRunning, saveDc }: {
   block: CastingBlock;
   ownedMeta: MetamagicDef[];
+  alignment: Alignment | null;
   usedAt: (level: number) => number;
   spend: (level: number) => void;
   rollDamageFor: (source: string, formula: string, meta: MetamagicDamageMods) => void;
@@ -1752,6 +1757,7 @@ function MetamagicSpontaneousTool({ block, ownedMeta, usedAt, spend, rollDamageF
         </button>
       </div>
       {sp && <SpellBlurb sp={sp} kicker="Spell" level={base} />}
+      {sp && <SummonList sp={sp} block={block} alignment={alignment} indent={2} />}
     </div>
   );
 }

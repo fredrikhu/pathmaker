@@ -4,8 +4,9 @@ import type { AlignmentDescriptor } from './model';
 // "School evocation [evil]". Read off the page of every spell in the catalogue on d20pfsrd. A spell
 // not listed has none printed.
 //
-// "[see text]" is not listed. Summon monster, the planar allies and bindings, elemental swarm and
-// align weapon take the alignment of what is summoned or chosen, which is only known at the cast.
+// "[see text]" is not listed. The summon spells, planar allies and bindings take the alignment of what
+// they bring, which is in `summons.ts`. Elemental swarm brings nothing with an alignment. Align weapon
+// takes the alignment the caster chooses, and that is not checked.
 const BY_ALIGNMENT: Record<AlignmentDescriptor, string[]> = {
   chaotic: [
     'chaos-hammer', 'cloak-of-chaos', 'dispel-law', 'magic-circle-against-law', 'protection-from-law',

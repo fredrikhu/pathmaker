@@ -1,4 +1,4 @@
-import type { BlessingDef, BloodlineDef, DeityDef, DomainDef, SchoolDef } from './model';
+import type { AlignmentDescriptor, BlessingDef, BloodlineDef, DeityDef, DomainDef, SchoolDef } from './model';
 
 export const DEITIES: DeityDef[] = [
   { id: 'none', name: '(None)', alignment: 'N', domains: [], portfolio: 'Atheism or unaffiliated' },
@@ -25,6 +25,12 @@ export const DEITIES: DeityDef[] = [
   { id: 'ydersius', name: 'Ydersius', alignment: 'CE', domains: ['chaos', 'evil', 'nobility', 'scalykind', 'war'], portfolio: 'Serpentfolk, the Headless King' },
   { id: 'zon-kuthon', name: 'Zon-Kuthon', alignment: 'LE', domains: ['darkness', 'death', 'destruction', 'evil', 'law'], portfolio: 'Envy, pain, darkness, loss' },
 ];
+
+/** The domains that give summon monster IX "(good spell only)", and so on: in the domain slot it can
+ *  bring only a creature that makes it a spell of the domain's own alignment. */
+export const ALIGNMENT_DOMAINS: Record<string, AlignmentDescriptor> = {
+  chaos: 'chaotic', evil: 'evil', good: 'good', law: 'lawful',
+};
 
 export const deityById = new Map(DEITIES.map((d) => [d.id, d]));
 

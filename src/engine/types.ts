@@ -369,6 +369,12 @@ export interface OpposedSpell {
   why: string;
 }
 
+/** An alignment whose spells a class cannot cast, and what it is opposed to: "your alignment (NG)". */
+export interface OpposedAlignment {
+  alignment: OpposedSpell['alignment'];
+  to: string;
+}
+
 export interface CastingBlock {
   classId: string;
   className: string;
@@ -390,6 +396,9 @@ export interface CastingBlock {
   /** The spells this class cannot cast because of their alignment, by spell id. Whether or not they
    *  are on its list; absent when there are none. */
   opposedSpells?: Record<string, OpposedSpell>;
+  /** The alignments behind `opposedSpells`, for a spell that takes its alignment from the creature it
+   *  summons: the spell can be cast, but not to bring one of these. Absent when there are none. */
+  opposedAlignments?: OpposedAlignment[];
   /** Diminished Spellcasting (Kensai etc.): `slots` already reflect the −1/level. Flagged so the
    *  sheet can note it, since the reduced numbers alone don't explain themselves. */
   diminished?: boolean;
@@ -405,6 +414,8 @@ export interface CastingBlock {
     /** Domain slot: allowed spell ids at each spell level (index = spell level; index 0 unused).
      *  Only spells that exist in the catalogue are listed, so the picker can always offer them. */
     allowedByLevel?: string[][];
+    /** Domain slot: spells it holds only as a spell of one of these alignments, by spell id. */
+    onlyAligned?: Record<string, OpposedSpell['alignment'][]>;
     /** School slot: the specialty school name, used to filter the spellbook pool. */
     school?: string;
   };

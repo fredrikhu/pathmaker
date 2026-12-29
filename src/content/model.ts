@@ -732,6 +732,23 @@ export type SpellSource = 'APG' | 'Ultimate Magic' | 'Monster Codex';
 /** The descriptors that make a spell one of an alignment. */
 export type AlignmentDescriptor = 'chaotic' | 'evil' | 'good' | 'lawful';
 
+export interface SummonedCreature {
+  name: string;
+  /** Its alignment subtypes, which the spell that summons it takes on. */
+  alignments?: AlignmentDescriptor[];
+  /** Marked `*` in the table: it has the summoner's alignment, whatever is usual for its kind. */
+  yours?: true;
+}
+
+/** How many creatures a summon spell brings from one of its lists. */
+export interface SummonGroup {
+  /** The level of the list, 1 to 9. */
+  level: number;
+  /** "1", "1d3" or "1d4+1". */
+  count: string;
+  creatures: SummonedCreature[];
+}
+
 export interface SpellDef {
   id: string;
   name: string;
@@ -747,6 +764,11 @@ export interface SpellDef {
   onlyClass?: string;
   /** Alignment descriptors ("[evil]"), attached from `SPELL_ALIGNMENTS`. Absent for a spell with none. */
   alignments?: AlignmentDescriptor[];
+  /** The spell has whatever alignment its caster has: everything it can summon does. */
+  castersAlignment?: true;
+  /** The spell has the alignment of the creature it brings, chosen from these lists. Empty when it can
+   *  be any creature (planar ally, gate). Attached from `SPELL_SUMMONS`. */
+  summons?: SummonGroup[];
   /** The book a spell comes from, when it is not the Core Rulebook. Absent means Core, which is
    *  what the CRB list audit keys off: a splatbook spell that omits this is reported as an id the
    *  audit cannot account for, rather than quietly widening what "complete" means. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { newCharacter, withDecision } from './character';
 import { resolve } from './resolve';
-import { opposedSpell } from './spell-alignment';
+import { opposedSpell, summonChoices } from './spell-alignment';
 import type { Alignment, CharacterDoc } from './types';
 import { CLASSES, classById, deityById, SPELLS, spellById } from '../content/index';
 
@@ -111,5 +111,95 @@ describe('on the sheet', () => {
     expect(messages('N', 'pharasma')).toEqual([]);
     const [m] = messages('NG', 'sarenrae');
     expect(m).toContain('Protection from Good is no longer allowed — evil spell, opposed to your alignment (NG)');
+  });
+});
+
+// "When you use a summoning spell to summon a creature with an alignment or elemental subtype, it is a
+// spell of that type." So the spell can be cast, but not to bring a creature of an opposed alignment.
+describe('summon spells', () => {
+  const choices = (spell: string, d: CharacterDoc, inBonusSlot = false) =>
+    summonChoices(spellById.get(spell)!, resolve(d).sheet.casting[0], d.decisions['alignment'] as Alignment, inBonusSlot)!;
+  const barred = (spell: string, d: CharacterDoc, inBonusSlot = false) =>
+    choices(spell, d, inBonusSlot).lists.flatMap((l) => l.creatures.filter((c) => c.barred).map((c) => c.name));
+
+  it('bar the creatures opposed to the caster, and say which and why', () => {
+    const good = hero('warpriest', 'NG', 'sarenrae');
+    expect(barred('summon-monster-iii', good)).toEqual(['Dretch (demon)', 'Lemure (devil)']);
+    expect(choices('summon-monster-iii', good).limits).toEqual(['No evil creatures: opposed to your alignment (NG)']);
+    // An evil one loses the archon instead, and a lawful neutral one the dretch, which is chaotic.
+    expect(barred('summon-monster-iii', hero('cleric', 'NE', 'norgorber'))).toEqual(['Lantern archon']);
+    expect(barred('summon-monster-iii', hero('cleric', 'LN', 'abadar'))).toEqual(['Dretch (demon)']);
+  });
+
+  it('count both halves of an alignment, and the deity', () => {
+    expect(choices('summon-monster-v', hero('cleric', 'LG', 'iomedae')).limits).toEqual(['No evil or chaotic creatures: opposed to your alignment (LG)']);
+    // Bralani azata: good, but chaotic.
+    expect(barred('summon-monster-v', hero('cleric', 'LG', 'iomedae'))).toContain('Bralani azata');
+    expect(barred('summon-monster-v', hero('cleric', 'NG', 'sarenrae'))).not.toContain('Bralani azata');
+    const neutral = hero('cleric', 'N', 'sarenrae');
+    expect(choices('summon-monster-iii', neutral).limits).toEqual(['No evil creatures: opposed to Sarenrae (NG)']);
+    expect(barred('summon-monster-iii', neutral)).toEqual(['Dretch (demon)', 'Lemure (devil)']);
+  });
+
+  it('bar nothing for a neutral caster of a neutral god, or a class without the rule', () => {
+    for (const d of [hero('cleric', 'N', 'pharasma'), hero('oracle', 'LG', 'iomedae'), hero('wizard', 'LG', 'iomedae')]) {
+      expect(barred('summon-monster-ix', d)).toEqual([]);
+      expect(choices('summon-monster-ix', d).limits).toEqual([]);
+    }
+  });
+
+  it('never bar an animal: it takes the summoner’s alignment, and the template that goes with it', () => {
+    for (const [al, deity, template] of [['NG', 'sarenrae', 'the celestial template'], ['NE', 'norgorber', 'the fiendish template'], ['N', 'pharasma', 'the celestial or the fiendish template']] as const) {
+      const c = choices('summon-monster-i', hero('cleric', al, deity));
+      expect(c.lists.flatMap((l) => l.creatures).every((x) => x.yours && !x.barred)).toBe(true);
+      expect(c.limits).toEqual([]); // nothing on the list is affected, so there is nothing to warn of
+      expect(c.yours).toContain(template);
+    }
+  });
+
+  it('draw on the lower lists too, in greater numbers', () => {
+    const of = (id: string) => spellById.get(id)!.summons!.map((l) => `${l.count}×${l.level}`);
+    expect(of('summon-monster-i')).toEqual(['1×1']);
+    expect(of('summon-monster-ii')).toEqual(['1×2', '1d3×1']);
+    expect(of('summon-monster-v')).toEqual(['1×5', '1d3×4', '1d4+1×3', '1d4+1×2', '1d4+1×1']);
+  });
+
+  it('planar ally and gate can call anything, so the limit is stated without a list', () => {
+    const d = hero('cleric', 'NG', 'sarenrae');
+    for (const id of ['lesser-planar-ally', 'planar-ally', 'greater-planar-ally', 'gate'])
+      expect(choices(id, d), id).toEqual({ limits: ['No evil creatures: opposed to your alignment (NG)'], lists: [] });
+    expect(choices('planar-ally', hero('cleric', 'N', 'pharasma')).limits).toEqual([]);
+    expect(summonChoices(spellById.get('bless')!, resolve(d).sheet.casting[0], 'NG')).toBeNull();
+  });
+
+  it('an alignment domain grants summon monster IX only as a spell of its own alignment', () => {
+    const d = hero('cleric', 'NG', 'sarenrae', 17, { 'class-choices': { domains: ['good', 'sun'] } });
+    const slot = choices('summon-monster-ix', d, true);
+    expect(slot.limits).toEqual(['No evil creatures: opposed to your alignment (NG)', 'Only good creatures: your domain grants it as a good spell']);
+    const open = slot.lists[0].creatures.filter((c) => !c.barred).map((c) => c.name);
+    expect(open).toEqual(['Astral deva (angel)', 'Ghaele azata', 'Trumpet archon']);
+    // An elemental has no alignment, so the domain slot cannot bring one; an animal is good because its summoner is.
+    expect(slot.lists[1].creatures.find((c) => c.name === 'Elemental (elder)')?.barred).toBe('not good');
+    expect(slot.lists.flatMap((l) => l.creatures).filter((c) => c.yours && c.barred)).toEqual([]);
+    // Prepared in an ordinary slot, the same spell has only the alignment rule.
+    expect(barred('summon-monster-ix', d)).not.toContain('Elemental (elder)');
+  });
+
+  it('nature’s ally has its caster’s alignment, so only a deity can be opposed to it', () => {
+    expect(why('summon-natures-ally-iii', 'druid', 'NE')).toBeNull();
+    expect(why('summon-natures-ally-iii', 'druid', 'NE', 'sarenrae')).toBe('evil spell, opposed to Sarenrae (NG)');
+    expect(why('summon-natures-ally-iii', 'druid', 'N', 'sarenrae')).toBeNull();
+  });
+
+  it('the lists are the ones printed: 95 creatures, 26 of them with an alignment', () => {
+    const lists = spellById.get('summon-monster-ix')!.summons!.map((l) => l.creatures).reverse();
+    expect(lists.map((l) => l.length)).toEqual([8, 12, 15, 16, 12, 12, 11, 3, 6]);
+    const aligned = lists.flat().filter((c) => c.alignments);
+    expect(aligned.length).toBe(26);
+    for (const [name, al] of [['Lemure (devil)', ['evil', 'lawful']], ['Lantern archon', ['good', 'lawful']], ['Bralani azata', ['chaotic', 'good']], ['Vrock (demon)', ['chaotic', 'evil']], ['Astral deva (angel)', ['good']], ['Xill', ['evil']]] as const)
+      expect(aligned.find((c) => c.name === name)?.alignments, name).toEqual(al);
+    // Marked as taking the summoner's alignment, or having one of its own, but never both.
+    expect(lists.flat().filter((c) => c.yours && c.alignments)).toEqual([]);
+    expect(lists.flat().filter((c) => !c.yours && !c.alignments).map((c) => c.name.replace(/ \(.*/, ''))).toEqual(['Elemental', 'Elemental', 'Mephit', 'Elemental', 'Elemental', 'Invisible stalker', 'Elemental', 'Elemental']);
   });
 });
