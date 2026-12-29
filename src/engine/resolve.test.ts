@@ -3402,6 +3402,21 @@ describe('worn magic items', () => {
     expect(resolve(worn([])).sheet.gold - r.sheet.gold).toBe(12000 + 2500);
     expect(r.sheet.worn.map((w) => w.active)).toEqual([true, false]);
   });
+
+  it('a slotless item never competes for a slot, not even with another of itself', () => {
+    // A character who fights with two weapons can own a scabbard of vigor for each.
+    const r = resolve(worn(['belt-strength-2', 'scabbard-of-vigor', 'scabbard-of-vigor']));
+    expect(r.sheet.worn.map((w) => [w.slot, w.active])).toEqual([['belt', true], ['slotless', true], ['slotless', true]]);
+    expect(r.issues.some((i) => /slot is already full/.test(i.message))).toBe(false);
+    expect(resolve(worn([])).sheet.gold - r.sheet.gold).toBe(4000 + 1800 + 1800);
+  });
+
+  it('the scabbard of vigor states its once-a-day bonus without adding it to the attack totals', () => {
+    const before = resolve(worn([])).sheet;
+    const after = resolve(worn(['scabbard-of-vigor'])).sheet;
+    expect(after.stats['attack:melee'].total).toBe(before.stats['attack:melee'].total);
+    expect(after.worn[0].desc).toContain('+4 for 1 round, +3 for 3 rounds, +2 for 5 rounds or +1 for 10 rounds');
+  });
 });
 
 describe('racial natural attacks', () => {

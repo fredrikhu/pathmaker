@@ -8,19 +8,21 @@
 import type { Ability, Effect } from '../engine/types';
 import { SKILLS } from './skills';
 
-/** Body slots that matter for worn items. One item per slot, except rings (two). */
+/** Body slots that matter for worn items. One item per slot, except rings (two). `slotless` is for
+ *  items that take up no body slot at all, so any number of them work alongside everything else. */
 export type BodySlot =
   | 'head' | 'headband' | 'eyes' | 'neck' | 'shoulders' | 'chest' | 'body'
-  | 'belt' | 'wrists' | 'hands' | 'ring' | 'feet';
+  | 'belt' | 'wrists' | 'hands' | 'ring' | 'feet' | 'slotless';
 
 export const BODY_SLOTS: BodySlot[] = [
   'head', 'headband', 'eyes', 'neck', 'shoulders', 'chest', 'body', 'belt', 'wrists', 'hands', 'ring', 'feet',
+  'slotless',
 ];
 
 /** How many items of a slot actually function at once. */
 export const SLOT_CAPACITY: Record<BodySlot, number> = {
   head: 1, headband: 1, eyes: 1, neck: 1, shoulders: 1, chest: 1, body: 1,
-  belt: 1, wrists: 1, hands: 1, ring: 2, feet: 1,
+  belt: 1, wrists: 1, hands: 1, ring: 2, feet: 1, slotless: Infinity,
 };
 
 export interface WondrousItemDef {
@@ -195,6 +197,18 @@ export const WONDROUS_ITEMS: WondrousItemDef[] = [
     bonus: 0,
     tiered: false,
     desc: 'Grants the wearer 60-foot darkvision.',
+    effects: [],
+  },
+  // The bonus lasts a few rounds and only on the weapon in the scabbard, so it is never a standing
+  // number on the attack line.
+  {
+    id: 'scabbard-of-vigor',
+    name: 'Scabbard of vigor',
+    slot: 'slotless',
+    cost: 1_800,
+    bonus: 0,
+    tiered: false,
+    desc: 'Once per day, as part of drawing the weapon it holds: that weapon gains an enhancement bonus on attack and damage rolls, your choice of +4 for 1 round, +3 for 3 rounds, +2 for 5 rounds or +1 for 10 rounds. Does not stack with the weapon’s own enhancement bonus; the higher applies.',
     effects: [],
   },
 ];

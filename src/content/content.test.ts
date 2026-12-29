@@ -3654,6 +3654,7 @@ describe('magic item pricing, verified against the published tables', () => {
       'boots-elvenkind': 2_500, 'cloak-elvenkind': 2_500, 'eyes-of-the-eagle': 2_500,
       'gloves-swimming-climbing': 6_250, 'vest-of-escape': 5_200, 'circlet-of-persuasion': 4_500,
       'boots-striding-springing': 5_500, 'boots-of-speed': 12_000, 'goggles-of-night': 12_000,
+      'scabbard-of-vigor': 1_800,
     };
     const bad: string[] = [];
     const seen = new Set<string>();

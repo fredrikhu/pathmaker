@@ -1640,6 +1640,10 @@ Still open from that audit:
       does not model haste or darkvision as a number, so they cost gold and claim a slot but claim
       no bonus anywhere. A content test requires every such item to carry a description, so an item
       with no modelled effect can never be a silent gold sink.
+    - **The scabbard of vigor** (1,800 gp) is carried the same way, and is the first **`slotless`**
+      item: that slot has no capacity limit, so it never suppresses or is suppressed by anything.
+      Its once-a-day bonus (+4/+3/+2/+1 for 1/3/5/10 rounds) is described, not computed: there is no
+      use to spend, no timer, and nothing added to the attack line.
     - `WondrousItemDef.tiered` distinguishes +N families (checked against the bonus² curve by a
       content test) from flat-priced items, which have no curve to check.
   - Not modelled: specific magic items (named weapons/armour) and consumable wondrous items. The
