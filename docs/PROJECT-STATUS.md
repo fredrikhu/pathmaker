@@ -6,10 +6,28 @@ phase roadmap. Written so context isn't lost across sessions/compaction. Compani
 
 ## ▶ Resume here (last session end)
 
-**Current state** — branch `main`, **1,348 tests** passing; run
+**Current state** — branch `main`, **1,370 tests** passing; run
 `npx tsc --noEmit && npx vitest run && npm run build` to confirm.
 
-**Latest — warpriest blessings on the play mat.** A warpriest's chosen blessings now have their own
+**Latest — the scabbard of vigor's use button.** The scabbard (1,800 gp, slotless) has controls on the
+play mat's Worn magic items panel: pick the weapon being drawn and the bonus (+4 for 1 round, +3 for 3,
++2 for 5, +1 for 10), and **use** spends the day's use and starts the timer (`activateWornItem` in
+`worn-items.ts`). While it runs the bonus is on every line of that weapon, thrown and flurry included,
+and on no other weapon.
+- **The content is data:** `WondrousItemDef.activation` holds the uses per day and the bonus/duration
+  table. The engine turns it into `sheet.worn[].activation` (`wornBlock` in `resolve.ts`).
+- **A bonus on one weapon** is a new timer field, `Timer.weaponEnhancement`. It is an enhancement
+  bonus, so it competes with the weapon's own enhancement or masterwork bonus and the higher applies,
+  judged for attack and damage apart: +1 on a masterwork sword improves only the damage. A bonus the
+  weapon already matches is disabled, so the day's use cannot be wasted on it.
+- **Uses** are kept in `play.usedPools` per scabbard (`worn:scabbard-of-vigor:0`), like a spell-like
+  ability's, so Rest restores them and two scabbards are tracked apart.
+- *Left out:* it does not spend an action, since the rules make it part of the draw (the Draw / sheathe
+  button covers that). Every melee weapon is offered, because the rules do not say what fits a
+  scabbard. *Magic weapon* and *greater magic weapon* are still description-only; `weaponEnhancement`
+  is the field they would use. Tests: `worn-items.test.ts`.
+
+**Prior — warpriest blessings on the play mat.** A warpriest's chosen blessings now have their own
 panel on the play mat, after Resources. It shows each blessing's minor and major power, each with a
 **use** button that spends from one shared daily pool. The engine builds a `sheet.blessings` block
 (`gatherBlessings` in `resolve.ts`, `BlessingsBlock` in `types.ts`):
@@ -1640,10 +1658,9 @@ Still open from that audit:
       does not model haste or darkvision as a number, so they cost gold and claim a slot but claim
       no bonus anywhere. A content test requires every such item to carry a description, so an item
       with no modelled effect can never be a silent gold sink.
-    - **The scabbard of vigor** (1,800 gp) is carried the same way, and is the first **`slotless`**
-      item: that slot has no capacity limit, so it never suppresses or is suppressed by anything.
-      Its once-a-day bonus (+4/+3/+2/+1 for 1/3/5/10 rounds) is described, not computed: there is no
-      use to spend, no timer, and nothing added to the attack line.
+    - **The scabbard of vigor** (1,800 gp) is the first **`slotless`** item: that slot has no
+      capacity limit, so it never suppresses or is suppressed by anything. It has no standing effect;
+      its once-a-day bonus is started from the play mat (see "Latest" at the top).
     - `WondrousItemDef.tiered` distinguishes +N families (checked against the bonus² curve by a
       content test) from flat-priced items, which have no curve to check.
   - Not modelled: specific magic items (named weapons/armour) and consumable wondrous items. The

@@ -160,6 +160,10 @@ export interface Timer {
   /** A protection-from-energy pool this spell placed: absorbs `remaining` more points of `type`
    *  damage before the spell discharges. Depletes as damage is applied. */
   absorb?: { type: EnergyType; remaining: number };
+  /** An enhancement bonus lent to one weapon's attack and damage rolls while this runs (scabbard of
+   *  vigor). Not in `effects` because it belongs to that weapon alone, and because it competes with
+   *  the weapon's own enhancement or masterwork bonus: the higher applies, they never add. */
+  weaponEnhancement?: { weaponId: string; bonus: number };
 }
 
 /** One companion creature's play state: its hit points, and the conditions on it. */
@@ -461,8 +465,28 @@ export interface AttackLine {
   qualityLabel?: string;
   /** Named special abilities on this weapon (display names), e.g. ["Flaming", "Keen"]. */
   properties?: string[];
+  /** A running effect's enhancement bonus that is raising these numbers right now, e.g.
+   *  "+4 scabbard of vigor". Absent when the weapon's own bonus is as high. */
+  lentEnhancement?: string;
   /** Rules caveats not folded into the numbers (thrown, two-handed Str, TWF penalties…). */
   notes: string[];
+}
+
+/** A worn item's daily power, ready to use: which weapons it can lend its bonus to, and what each
+ *  could be given. Spending it is `activateWornItem` in `worn-items.ts`. */
+export interface WornActivation {
+  /** The key its uses are tracked under in `play.usedPools`, so Rest restores them. One per item
+   *  worn, so two scabbards each have their own. */
+  poolId: string;
+  perDay: number;
+  /** The melee weapons the character has, in-hand ones first. */
+  weapons: {
+    id: string;
+    name: string;
+    /** `gains` is false when the weapon's own enhancement bonus is already as high, so using it
+     *  would spend the day's use on nothing. */
+    choices: { bonus: number; rounds: number; gains: boolean }[];
+  }[];
 }
 
 /** One natural-attack line on a companion, already carrying the size and primary/secondary math. */
@@ -596,8 +620,9 @@ export interface Sheet {
   combatOptions: { canPowerAttack: boolean; canTwoWeapon: boolean };
   /** Damage reduction and energy resistance in force, from race, class and running buffs. */
   defenses: Defenses;
-  /** Worn magic items. `active` false means a full body slot is suppressing it. */
-  worn: { id: string; name: string; slot: string; cost: number; desc: string; active: boolean }[];
+  /** Worn magic items. `active` false means a full body slot is suppressing it. `activation` is
+   *  present on the ones with a power to use at the table. */
+  worn: { id: string; name: string; slot: string; cost: number; desc: string; active: boolean; activation?: WornActivation }[];
   /** Special senses (darkvision, low-light, scent…) surfaced on the mat as badges. */
   senses: string[];
   /** Innate spell-like abilities. A per-day `uses` is tracked via `play.usedPools[id]`, so it

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { loadCharacter } from '../storage/store';
 import { newCharacter } from '../engine/character';
-import { ABILITIES, abilityMod, emptyPlayState, normalizePlayState, fmtMod, type Ability, type ActionType, type CastingBlock, type CompanionPlayState, type DamageKind, type PlayState, type Timer } from '../engine/types';
+import { ABILITIES, abilityMod, emptyPlayState, normalizePlayState, fmtMod, type Ability, type ActionType, type CastingBlock, type CompanionPlayState, type DamageKind, type PlayState, type Timer, type WornActivation } from '../engine/types';
 import {
   advanceTime, nextRound, startEncounter, endEncounter, addTimer, removeTimer, rest as restPlay,
   durationLabel, ROUNDS_PER_MINUTE, ROUNDS_PER_HOUR,
@@ -11,8 +11,9 @@ import { rollAttack, rollCheck, rollDamage, rollSave, rollMissChance, threatRang
 import { applyDamage, bypassOptions, ENERGY_TYPES } from '../engine/damage';
 import { vitals, takeLethal, takeNonlethal, heal as healHp } from '../engine/vitals';
 import { allyCastableBuffs, spellBuffTimer, spellDamageAt, spellAttackerTimer } from '../engine/buffs';
+import { activateWornItem } from '../engine/worn-items';
 import { spendAction, resetActions, COMMON_ACTIONS, type ActionCost } from '../engine/actions';
-import { CONDITIONS, conditionById, SPELLS, spellById, spellLevelOn, classById, skillById, METAMAGIC, effectiveSpellLevel, dcSpellLevel, type MetamagicDef } from '../content/index';
+import { CONDITIONS, conditionById, SPELLS, spellById, spellLevelOn, classById, skillById, weaponById, METAMAGIC, effectiveSpellLevel, dcSpellLevel, type MetamagicDef } from '../content/index';
 import { useCharacter } from './useCharacter';
 import { useTip } from './Tooltip';
 import { spellCard, spellLevelLabel, spellStatLine } from './spellInfo';
@@ -570,6 +571,11 @@ export function PlaySheet({ id }: { id: string }) {
                         {t.effects.map((e) => `${fmtMod(e.value)} ${e.target.replace('attack:', '').replace('damage:weapon', 'weapon damage').replace('save:all', 'saves').replace('skill:all', 'skills').replace('save:ref', 'Reflex')}${e.condition ? ` ${e.condition}` : ''}`).join(' · ')}
                       </span>
                     ) : null}
+                    {t.weaponEnhancement ? (
+                      <span className="text-muted" style={{ fontSize: 11 }}>
+                        {fmtMod(t.weaponEnhancement.bonus)} {(weaponById.get(t.weaponEnhancement.weaponId)?.name ?? 'weapon').toLowerCase()} attack and damage
+                      </span>
+                    ) : null}
                     {atk ? (
                       <span className="text-muted num" style={{ fontSize: 11 }}>
                         {atkLabel ? `${atkLabel} · ` : ''}{atk.damage} {atk.dmgType}{atk.save ? ` · ${atk.save}` : ''}
@@ -902,6 +908,7 @@ export function PlaySheet({ id }: { id: string }) {
                   {atk.properties?.map((p) => (
                     <span key={p} className="tag tag-neutral" style={{ fontSize: 10 }}>{p}</span>
                   ))}
+                  {atk.lentEnhancement && <span className="tag" style={{ fontSize: 10, color: 'var(--color-accent-300)' }}>{atk.lentEnhancement}</span>}
                   <span style={{ flex: 1 }} />
                   {/* Rolling must not also open the breakdown card, hence stopPropagation. */}
                   <RollButton label="d20" title={`Roll to hit at ${fmtMod(atk.bonuses[0])}`}
@@ -1244,16 +1251,25 @@ export function PlaySheet({ id }: { id: string }) {
         <div className="mat-panel" style={{ marginTop: 18 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
             <div className="micro">Worn magic items</div>
-            <span className="text-muted" style={{ fontSize: 11.5 }}>their bonuses are already in the numbers above</span>
+            <span className="text-muted" style={{ fontSize: 11.5 }}>standing bonuses are already in the numbers above</span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             {sheet.worn.map((w, i) => (
-              <div key={`${w.id}-${i}`} style={{ display: 'flex', alignItems: 'baseline', gap: 10, fontSize: 12.5, opacity: w.active ? 1 : 0.55 }}>
+              <div key={`${w.id}-${i}`} style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 10, fontSize: 12.5, opacity: w.active ? 1 : 0.55 }}>
                 <span style={{ minWidth: 200, fontWeight: 500 }}>
                   {w.name}
                   <span className="tag tag-neutral" style={{ fontSize: 9.5, marginLeft: 6 }}>{w.slot}</span>
                 </span>
-                <span className="text-muted" style={{ flex: 1, fontSize: 11.5 }}>{w.desc}</span>
+                {/* The basis drops the text and controls below the name on a phone, where the two
+                    side by side leave no room for either. */}
+                <div style={{ flex: '1 1 240px', minWidth: 0 }}>
+                  <span className="text-muted" style={{ fontSize: 11.5 }}>{w.desc}</span>
+                  {w.activation && (
+                    <WornItemUse activation={w.activation} used={usedPoolAt(w.activation.poolId)}
+                      onSet={(v) => setUsedPool(w.activation!.poolId, v, w.activation!.perDay)}
+                      onUse={(weaponId, bonus) => applyClock((p) => activateWornItem(p, w, weaponId, bonus, `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`))} />
+                  )}
+                </div>
                 {!w.active && <span style={{ fontSize: 11, color: 'var(--warn-fg)' }}>slot full, no effect</span>}
               </div>
             ))}
@@ -1475,6 +1491,52 @@ function PoolTrack({ used, max, unit, onSet, onAdjust }: {
       <span className="num" style={{ fontSize: 14, fontWeight: 600, color: remaining <= 0 ? 'var(--warn-fg)' : undefined }}>{remaining}</span>
       <span className="text-muted" style={{ fontSize: 12 }}>/ {max} {unit}</span>
     </>
+  );
+}
+
+/** The controls for a worn item's daily power (scabbard of vigor): the weapon being drawn, the bonus
+ *  to give it, and the button that spends the use. A bonus the weapon's own enhancement already
+ *  matches is offered but disabled, since using it would waste the day's use. */
+function WornItemUse({ activation, used, onUse, onSet }: {
+  activation: WornActivation;
+  used: number;
+  onUse: (weaponId: string, bonus: number) => void;
+  onSet: (used: number) => void;
+}) {
+  const [weaponId, setWeaponId] = useState('');
+  const [bonus, setBonus] = useState(0);
+  // Both picks fall back to the first that works, so a weapon sold or enchanted since never leaves
+  // the button pointing at something it cannot do.
+  const weapon = activation.weapons.find((w) => w.id === weaponId) ?? activation.weapons[0];
+  const usable = weapon?.choices.filter((c) => c.gains) ?? [];
+  const choice = usable.find((c) => c.bonus === bonus) ?? usable[0];
+  const left = activation.perDay - used;
+  const why = left <= 0 ? 'No uses left today — Rest restores it'
+    : !weapon ? 'You have no melee weapon to draw'
+      : !choice ? `${weapon.name} already has a bonus at least this high`
+        : `Draw ${weapon.name} with ${fmtMod(choice.bonus)} on attack and damage for ${durationLabel(choice.rounds)}. The draw itself still costs its usual action.`;
+  const field = { width: 'auto', maxWidth: '100%', fontSize: 11.5, padding: '3px 6px' };
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+      <PoolTrack used={used} max={activation.perDay} unit="per day" onSet={onSet} onAdjust={(d) => onSet(used + d)} />
+      {weapon ? (
+        <>
+          <select className="input" style={field} aria-label="Weapon to draw" value={weapon.id} onChange={(e) => setWeaponId(e.target.value)}>
+            {activation.weapons.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select>
+          <select className="input" style={field} aria-label="Bonus and duration" value={choice?.bonus ?? ''} onChange={(e) => setBonus(Number(e.target.value))}>
+            {!choice && <option value="">no bonus would help</option>}
+            {weapon.choices.map((c) => (
+              <option key={c.bonus} value={c.bonus} disabled={!c.gains}>
+                {fmtMod(c.bonus)} for {c.rounds} round{c.rounds === 1 ? '' : 's'}{c.gains ? '' : ' — no gain'}
+              </option>
+            ))}
+          </select>
+        </>
+      ) : <span className="text-muted" style={{ fontSize: 11.5 }}>no melee weapon to draw</span>}
+      <button className="btn btn-secondary" style={{ fontSize: 11 }} disabled={left <= 0 || !choice} title={why}
+        onClick={() => { if (weapon && choice) onUse(weapon.id, choice.bonus); }}>use</button>
+    </div>
   );
 }
 

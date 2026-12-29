@@ -36,6 +36,10 @@ export interface WondrousItemDef {
   tiered: boolean;
   desc: string;
   effects: Effect[];
+  /** A power the wearer calls on at the table rather than wears all day: `perDay` times, it lends
+   *  the weapon it holds an enhancement bonus, and the bigger the bonus the shorter it lasts. The
+   *  choice of weapon and bonus is made at the time, so it is play state, never a build decision. */
+  activation?: { perDay: number; weaponEnhancement: { bonus: number; rounds: number }[] };
 }
 
 /** Ability-boosting items: enhancement bonus, +2/+4/+6, priced bonus² × 1,000. */
@@ -199,8 +203,9 @@ export const WONDROUS_ITEMS: WondrousItemDef[] = [
     desc: 'Grants the wearer 60-foot darkvision.',
     effects: [],
   },
-  // The bonus lasts a few rounds and only on the weapon in the scabbard, so it is never a standing
-  // number on the attack line.
+  // ---- Items with a power used at the table ----
+  // The bonus lasts a few rounds and only on the weapon in the scabbard, so it is not a standing
+  // effect: the play mat's use button starts it, and it reaches that weapon's line while it runs.
   {
     id: 'scabbard-of-vigor',
     name: 'Scabbard of vigor',
@@ -210,6 +215,12 @@ export const WONDROUS_ITEMS: WondrousItemDef[] = [
     tiered: false,
     desc: 'Once per day, as part of drawing the weapon it holds: that weapon gains an enhancement bonus on attack and damage rolls, your choice of +4 for 1 round, +3 for 3 rounds, +2 for 5 rounds or +1 for 10 rounds. Does not stack with the weapon’s own enhancement bonus; the higher applies.',
     effects: [],
+    activation: {
+      perDay: 1,
+      weaponEnhancement: [
+        { bonus: 4, rounds: 1 }, { bonus: 3, rounds: 3 }, { bonus: 2, rounds: 5 }, { bonus: 1, rounds: 10 },
+      ],
+    },
   },
 ];
 
