@@ -518,6 +518,9 @@ export interface ClassDef {
    *  may grant more than one only in principle; every published class here grants at most one. */
   companions?: CompanionSourceDef[];
   spellcasting?: SpellcastingDef;
+  /** The "Chaotic, Evil, Good, and Lawful Spells" feature: this class cannot cast spells of an
+   *  alignment opposed to its own or its deity's. */
+  noOpposedSpells?: true;
 }
 
 export interface SkillDef {
@@ -726,6 +729,9 @@ export type SpellList =
  *  typecheck failure rather than a spell that silently escapes the Core audit. */
 export type SpellSource = 'APG' | 'Ultimate Magic' | 'Monster Codex';
 
+/** The descriptors that make a spell one of an alignment. */
+export type AlignmentDescriptor = 'chaotic' | 'evil' | 'good' | 'lawful';
+
 export interface SpellDef {
   id: string;
   name: string;
@@ -739,6 +745,8 @@ export interface SpellDef {
   /** Set when only one of the classes that share a list gets the spell (oracle's vessel, which is
    *  not a cleric spell). `castableBy` applies it. */
   onlyClass?: string;
+  /** Alignment descriptors ("[evil]"), attached from `SPELL_ALIGNMENTS`. Absent for a spell with none. */
+  alignments?: AlignmentDescriptor[];
   /** The book a spell comes from, when it is not the Core Rulebook. Absent means Core, which is
    *  what the CRB list audit keys off: a splatbook spell that omits this is reported as an id the
    *  audit cannot account for, rather than quietly widening what "complete" means. */

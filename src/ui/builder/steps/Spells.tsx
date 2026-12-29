@@ -37,6 +37,8 @@ export function SpellsStep({ ch }: { ch: CharCtl }) {
   const accessibleLevels = slots.map((s) => Number(s.id.replace('spell-picks-L', ''))).sort((a, b) => a - b);
   const maxLevel = Math.max(...accessibleLevels);
   const opposedNames = new Set(slots.flatMap((s) => s.options).filter((o) => o.caution).map((o) => o.name));
+  // Why a spell cannot be cast at all (its alignment), as opposed to the wizard's costly schools above.
+  const whyNot = new Map(slots.flatMap((s) => s.options).filter((o) => !o.legal && o.whyNot).map((o) => [o.id, o.whyNot!]));
   const isOpposedSchool = (school: string) => spellsOnList.some((s) => s.school === school && opposedNames.has(s.name));
 
   const setPick = (L: number, ids: string[]) => setDecision('spell-picks', { ...picks, [L]: ids });
@@ -46,7 +48,7 @@ export function SpellsStep({ ch }: { ch: CharCtl }) {
     if (!s || s.auto) return;
     const cur = pickedAt(level);
     if (cur.includes(id)) setPick(level, cur.filter((x) => x !== id));
-    else if (!isFull(level)) setPick(level, [...cur, id]);
+    else if (!isFull(level) && !whyNot.has(id)) setPick(level, [...cur, id]);
   };
 
   const rows = spellsOnList
@@ -117,6 +119,7 @@ export function SpellsStep({ ch }: { ch: CharCtl }) {
                         <span style={{ fontSize: 13.5, fontWeight: 500 }}>{sp.name}</span>
                         <span className="tag tag-neutral" style={{ fontSize: 10 }}>{sp.school}</span>
                         {opposedNames.has(sp.name) && <span className="warn-tag">⚠ opposed — double slot</span>}
+                        {whyNot.has(sp.id) && <span className="warn-tag">⚠ {whyNot.get(sp.id)}</span>}
                       </div>
                       <div style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--color-neutral-400)', marginTop: 2 }}>{sp.summary}</div>
                       <div className="text-muted" style={{ fontSize: 11, marginTop: 2 }}>{spellStatLine(sp)}</div>
@@ -164,6 +167,7 @@ export function SpellsStep({ ch }: { ch: CharCtl }) {
                     <span style={{ fontSize: 13.5, fontWeight: 500 }}>{sp.name}</span>
                     <span className="tag tag-neutral" style={{ fontSize: 10 }}>{sp.school}</span>
                     {opposedNames.has(sp.name) && <span className="warn-tag">⚠ opposed — double slot</span>}
+                    {whyNot.has(sp.id) && <span className="warn-tag">⚠ {whyNot.get(sp.id)}</span>}
                   </div>
                   {/* Two lines of the summary, not one clipped line: the point of the row is to say
                       what the spell does before you commit a slot to it. */}
@@ -171,9 +175,9 @@ export function SpellsStep({ ch }: { ch: CharCtl }) {
                   <div className="text-muted" style={{ fontSize: 11, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{spellStatLine(sp)}</div>
                 </div>
                 {auto ? <span className="text-muted" style={{ fontSize: 11, flex: 'none' }}>in book</span>
-                  : <button className="btn btn-ghost" style={{ fontSize: 11.5, flex: 'none' }} disabled={!allPicked.has(sp.id) && full}
+                  : <button className="btn btn-ghost" style={{ fontSize: 11.5, flex: 'none' }} disabled={!allPicked.has(sp.id) && (full || whyNot.has(sp.id))}
                       onClick={(e) => { e.stopPropagation(); toggle(sp.id, spLevel); }}>
-                      {allPicked.has(sp.id) ? '✓ Known' : full ? 'Full' : 'Add'}
+                      {allPicked.has(sp.id) ? '✓ Known' : whyNot.has(sp.id) ? 'Can’t cast' : full ? 'Full' : 'Add'}
                     </button>}
               </div>
             );
@@ -193,6 +197,7 @@ export function SpellsStep({ ch }: { ch: CharCtl }) {
               <span className="tag tag-neutral" style={{ fontSize: 10 }}>{view.school}</span>
               <span className="tag tag-neutral" style={{ fontSize: 10 }}>{viewLevel === 0 ? '0 (cantrip)' : `level ${viewLevel}`}</span>
               {opposedNames.has(view.name) && <span className="warn-tag">opposed school</span>}
+              {whyNot.has(view.id) && <span className="warn-tag">⚠ {whyNot.get(view.id)}</span>}
             </div>
             <div style={{ fontSize: 12.5, lineHeight: 1.55, color: 'var(--color-neutral-400)', marginBottom: 10 }}>{view.summary}</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 12px', fontSize: 12, marginBottom: 10 }}>
@@ -208,9 +213,9 @@ export function SpellsStep({ ch }: { ch: CharCtl }) {
               <div className="text-muted" style={{ fontSize: 11.5, marginTop: 12 }}>Already in your spellbook.</div>
             ) : (
               <button className="btn btn-ghost" style={{ fontSize: 12, marginTop: 12 }}
-                disabled={!viewPicked && isFull(viewLevel)}
+                disabled={!viewPicked && (isFull(viewLevel) || whyNot.has(view.id))}
                 onClick={() => toggle(view.id, viewLevel)}>
-                {viewPicked ? `✓ ${takenWord} — remove` : isFull(viewLevel) ? `No ${spellLevelLabel(viewLevel)} picks left` : addLabel}
+                {viewPicked ? `✓ ${takenWord} — remove` : whyNot.has(view.id) ? 'You can’t cast this spell' : isFull(viewLevel) ? `No ${spellLevelLabel(viewLevel)} picks left` : addLabel}
               </button>
             )}
           </div>

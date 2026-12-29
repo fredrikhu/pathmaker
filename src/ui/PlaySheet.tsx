@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { loadCharacter } from '../storage/store';
 import { newCharacter } from '../engine/character';
-import { ABILITIES, abilityMod, emptyPlayState, normalizePlayState, fmtMod, type Ability, type ActionType, type CastingBlock, type CompanionPlayState, type DamageKind, type PlayState, type Timer, type WornRecallPower, type WornSpellPower, type WornWeaponPower } from '../engine/types';
+import { ABILITIES, abilityMod, emptyPlayState, normalizePlayState, fmtMod, type Ability, type ActionType, type CastingBlock, type CompanionPlayState, type DamageKind, type OpposedSpell, type PlayState, type Timer, type WornRecallPower, type WornSpellPower, type WornWeaponPower } from '../engine/types';
 import {
   advanceTime, nextRound, startEncounter, endEncounter, addTimer, removeTimer, rest as restPlay,
   durationLabel, ROUNDS_PER_MINUTE, ROUNDS_PER_HOUR,
@@ -378,11 +378,11 @@ export function PlaySheet({ id }: { id: string }) {
   // A spell's list decides which of a multiclass caster's caster levels applies, so the picker
   // offers only spells this character can actually cast, at the caster level that casts them.
   // The casting block whose caster level actually casts this spell — the highest among the classes
-  // whose list contains it. Carries the caster level and the DC base a self-directed attacker needs.
+  // whose list contains it and whose alignment allows it. Carries the caster level and the DC base a self-directed attacker needs.
   const castingBlockFor = (spellId: string) => {
     const sp = spellById.get(spellId);
     if (!sp) return null;
-    const matching = sheet.casting.filter((b) => castableBy(sp, b.list, b.classId));
+    const matching = sheet.casting.filter((b) => castableBy(sp, b.list, b.classId) && !b.opposedSpells?.[sp.id]);
     return matching.length ? matching.reduce((best, b) => (b.casterLevel > best.casterLevel ? b : best)) : null;
   };
   const casterLevelFor = (spellId: string): number | null => castingBlockFor(spellId)?.casterLevel ?? null;
@@ -1070,7 +1070,8 @@ export function PlaySheet({ id }: { id: string }) {
                           const casted = !splitPool && cast.has(i);
                           const filled = !!prep[i];
                           const sp = prep[i] ? spellById.get(prep[i]!) : undefined;
-                          const dmg = sp ? spellDamageAt(sp, block.casterLevel) : null;
+                          const opposed = sp && block.opposedSpells?.[sp.id];
+                          const dmg = sp && !opposed ? spellDamageAt(sp, block.casterLevel) : null;
                           const applied = ownedMeta.length ? preparedMetaAt(cls, level, i) : [];
                           const baseLvl = sp && csList ? spellLevelOn(sp, csList) : null;
                           // Heighten fills a slot up to its own level; other metamagic add flat levels.
@@ -1087,7 +1088,7 @@ export function PlaySheet({ id }: { id: string }) {
                               <select className="input" style={{ flex: 1, padding: '4px 6px', fontSize: 12, opacity: casted ? 0.5 : 1, textDecoration: casted ? 'line-through' : 'none' }}
                                 value={prep[i] ?? ''} onChange={(e) => setPreparedAt(cls, level, i, e.target.value)}>
                                 <option value="">— empty —</option>
-                                {pool.map((s) => <option key={s.id} value={s.id}>{s.name}{ownedMeta.length && csList && spellLevelOn(s, csList) !== level ? ` (L${spellLevelOn(s, csList)})` : ''}</option>)}
+                                {pool.map((s) => <option key={s.id} value={s.id} disabled={!!block.opposedSpells?.[s.id]}>{s.name}{ownedMeta.length && csList && spellLevelOn(s, csList) !== level ? ` (L${spellLevelOn(s, csList)})` : ''}{opposedTag(block, s.id)}</option>)}
                               </select>
                               {dmg && (
                                 <RollButton label={`${dmg.formula}${dmgMods.maximize ? ' ✦' : dmgMods.empower ? ' ½+' : ''}`}
@@ -1096,7 +1097,7 @@ export function PlaySheet({ id }: { id: string }) {
                               )}
                               {!splitPool && (
                                 <button className="btn btn-ghost" style={{ fontSize: 11, flex: 'none', color: casted ? 'var(--color-accent-300)' : undefined }}
-                                  disabled={!filled}
+                                  disabled={!filled || (!!opposed && !casted)}
                                   title={casted ? 'restore' : (sp?.buff || sp?.attacker) ? 'mark cast and start its running effect' : 'mark cast'}
                                   onClick={() => {
                                     // Casting a buff or a self-directed attacker starts its running
@@ -1113,6 +1114,7 @@ export function PlaySheet({ id }: { id: string }) {
                               {/* The dropdown carries only the name, so what the spell actually does
                                   sits under it — hover or tap for the full text. */}
                               {sp && <SpellBlurb sp={sp} kicker="Prepared spell" level={baseLvl} />}
+                              {opposed && <OpposedNote opposed={opposed} />}
                               {/* Metamagic chips: toggle the feats you own onto this prepared spell. A
                                   lower-level spell raised to this slot's level "fits"; over it warns. */}
                               {ownedMeta.length > 0 && filled && (
@@ -1155,7 +1157,8 @@ export function PlaySheet({ id }: { id: string }) {
                         const cur = preparedBonusAt(cls, level);
                         const casted = castBonusAt(cls, level);
                         const sp = cur ? spellById.get(cur) : undefined;
-                        const dmg = sp ? spellDamageAt(sp, block.casterLevel) : null;
+                        const opposed = sp && block.opposedSpells?.[sp.id];
+                        const dmg = sp && !opposed ? spellDamageAt(sp, block.casterLevel) : null;
                         return (
                           <div style={{ marginTop: 8 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1163,14 +1166,14 @@ export function PlaySheet({ id }: { id: string }) {
                             <select className="input" style={{ flex: 1, maxWidth: 240, padding: '4px 6px', fontSize: 12, opacity: casted ? 0.5 : 1, textDecoration: casted ? 'line-through' : 'none' }}
                               value={cur} onChange={(e) => setPreparedBonus(cls, level, e.target.value)}>
                               <option value="">— {bs.kind === 'domain' ? 'domain' : bs.school} spell —</option>
-                              {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                              {options.map((o) => <option key={o.id} value={o.id} disabled={!!block.opposedSpells?.[o.id]}>{o.name}{opposedTag(block, o.id)}</option>)}
                             </select>
                             {dmg && (
                               <RollButton label={dmg.formula} title={`Roll ${dmg.formula} ${dmg.label}${dmg.note ? ` — ${dmg.note}` : ''}`}
                                 onRoll={() => rollDamageFor(`${sp!.name} ${dmg.label}${dmg.note ? ` (${dmg.note})` : ''}`, dmg.formula)} />
                             )}
                             <button className="btn btn-ghost" style={{ fontSize: 11, flex: 'none', color: casted ? 'var(--color-accent-300)' : undefined }}
-                              disabled={!cur}
+                              disabled={!cur || (!!opposed && !casted)}
                               title={casted ? 'restore' : (sp?.buff || sp?.attacker) ? 'mark cast and start its running effect' : 'mark cast'}
                               onClick={() => {
                                 if (!casted && (sp?.buff || sp?.attacker)) castRunning(sp.id);
@@ -1180,6 +1183,7 @@ export function PlaySheet({ id }: { id: string }) {
                             </button>
                           </div>
                           {sp && <SpellBlurb sp={sp} kicker="Bonus slot" level={csList ? spellLevelOn(sp, csList) : null} indent={68} />}
+                          {opposed && <OpposedNote opposed={opposed} indent={68} />}
                           </div>
                         );
                       })()}
@@ -1689,7 +1693,7 @@ function MetamagicSpontaneousTool({ block, ownedMeta, usedAt, spend, rollDamageF
   const eff = base != null ? effectiveSpellLevel(base, applied, heightenTarget) : null;
   const overCap = eff != null && eff > maxLevel;
   const noSlot = eff != null && !overCap && usedAt(eff) >= (slots[eff] ?? 0);
-  const canCast = eff != null && eff >= 1 && !overCap && !noSlot;
+  const canCast = eff != null && eff >= 1 && !overCap && !noSlot && !block.opposedSpells?.[spellId];
   const toggle = (mid: string) => setApplied((a) => (a.includes(mid) ? a.filter((x) => x !== mid) : [...a, mid]));
   // The metamagic payoff for this cast: Empower/Maximize on the damage roll, and the save DC that
   // Heighten (and only Heighten) raises.
@@ -1702,7 +1706,7 @@ function MetamagicSpontaneousTool({ block, ownedMeta, usedAt, spend, rollDamageF
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <select className="input" style={{ padding: '4px 6px', fontSize: 12, minWidth: 160 }} value={spellId} onChange={(e) => setSpellId(e.target.value)}>
           <option value="">— pick a spell —</option>
-          {options.map((s) => <option key={s.id} value={s.id}>{s.name} (L{spellLevelOn(s, list!)})</option>)}
+          {options.map((s) => <option key={s.id} value={s.id} disabled={!!block.opposedSpells?.[s.id]}>{s.name} (L{spellLevelOn(s, list!)}){opposedTag(block, s.id)}</option>)}
         </select>
         {ownedMeta.map((m) => {
           const on = applied.includes(m.id);
@@ -1750,6 +1754,18 @@ function MetamagicSpontaneousTool({ block, ownedMeta, usedAt, spend, rollDamageF
       {sp && <SpellBlurb sp={sp} kicker="Spell" level={base} />}
     </div>
   );
+}
+
+/** What follows an opposed spell's name in a dropdown, where it is listed but cannot be picked: left
+ *  out, it would look like a spell the app does not have. */
+const opposedTag = (block: CastingBlock, spellId: string): string => {
+  const o = block.opposedSpells?.[spellId];
+  return o ? ` (${o.alignment}: opposed)` : '';
+};
+
+/** For one that is in a slot already, prepared before the alignment or the deity changed. */
+function OpposedNote({ opposed, indent = 2 }: { opposed: OpposedSpell; indent?: number }) {
+  return <div style={{ paddingLeft: indent, marginTop: 3 }}><span className="warn-tag">⚠ You can’t cast this: {opposed.why}</span></div>;
 }
 
 /** The description that follows a spell wherever it is chosen from a dropdown: its one-line

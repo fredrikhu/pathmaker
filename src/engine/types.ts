@@ -361,6 +361,14 @@ export interface ProgressionRow {
 
 /** One casting class's own progression. A multiclass caster has one block per casting class —
  *  there is no merged progression, so these are never summed. */
+/** A spell a class cannot cast because its alignment is opposed to the caster's or their deity's. */
+export interface OpposedSpell {
+  /** The descriptor that clashes, for a short tag beside the spell's name. */
+  alignment: 'chaotic' | 'evil' | 'good' | 'lawful';
+  /** The whole reason: "evil spell, opposed to your alignment (NG)". */
+  why: string;
+}
+
 export interface CastingBlock {
   classId: string;
   className: string;
@@ -379,6 +387,9 @@ export interface CastingBlock {
   preparedPerLevel?: number[];
   /** 10 + this class's casting-ability modifier; the per-spell DC adds the spell's level. */
   dcBase: number;
+  /** The spells this class cannot cast because of their alignment, by spell id. Whether or not they
+   *  are on its list; absent when there are none. */
+  opposedSpells?: Record<string, OpposedSpell>;
   /** Diminished Spellcasting (Kensai etc.): `slots` already reflect the −1/level. Flagged so the
    *  sheet can note it, since the reduced numbers alone don't explain themselves. */
   diminished?: boolean;

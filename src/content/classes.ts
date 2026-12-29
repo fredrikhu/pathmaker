@@ -82,6 +82,7 @@ export const CLASSES: ClassDef[] = [
     proficiencies: { weapons: ['simple'], armor: ['light', 'medium', 'heavy', 'shield'] },
     choices: [{ id: 'domains', label: 'Domains', kind: 'cleric-domains', count: 2 }],
     spellcasting: { kind: 'prepared-list', ability: 'wis', list: 'divine', slots1: [3, 1] },
+    noOpposedSpells: true,
   },
   {
     id: 'druid', name: 'Druid', sub: 'Divine · d8 · wild shape',
@@ -96,6 +97,7 @@ export const CLASSES: ClassDef[] = [
     ],
     companions: [{ choiceId: 'animal-companion', kind: 'animal', label: 'Animal Companion' }],
     spellcasting: { kind: 'prepared-list', ability: 'wis', list: 'druid', slots1: [3, 1] },
+    noOpposedSpells: true,
   },
   {
     id: 'monk', name: 'Monk', sub: 'Martial · d8 · unarmed',
@@ -165,6 +167,7 @@ export const CLASSES: ClassDef[] = [
     proficiencies: { weapons: ['simple', 'martial'], armor: ['light', 'medium', 'heavy', 'shield'] },
     choices: [{ id: 'blessings', label: 'Blessings', kind: 'warpriest-blessings', count: 2 }],
     spellcasting: { kind: 'prepared-list', ability: 'wis', list: 'divine', slots1: [3, 1] },
+    noOpposedSpells: true,
   },
   {
     id: 'wizard', name: 'Wizard', sub: 'Arcane · d6 · school',
@@ -228,6 +231,7 @@ export const CLASSES: ClassDef[] = [
     // Its own list, not the cleric's: the inquisitor tops out at 6th level and reaches for spells
     // no cleric gets (Invisibility, Knock, Heroism, Keen Edge).
     spellcasting: { kind: 'spontaneous', ability: 'wis', list: 'inquisitor', slots1: [999, 1], known1: [4, 2] },
+    noOpposedSpells: true,
   },
   {
     id: 'magus', name: 'Magus', sub: 'Base · d8 · spell combat',
@@ -353,6 +357,7 @@ export const CLASSES: ClassDef[] = [
     // Druid spells of 6th and lower plus every ranger spell, at the lower level where a spell is
     // on both - the class feature spells that rule out, so the list is derived in spells.ts.
     spellcasting: { kind: 'spontaneous', ability: 'wis', list: 'hunter', slots1: [999, 1], known1: [4, 2] },
+    noOpposedSpells: true,
   },
   {
     id: 'investigator', name: 'Investigator', sub: 'Hybrid · d8 · inspiration',

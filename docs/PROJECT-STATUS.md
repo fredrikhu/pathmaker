@@ -6,10 +6,24 @@ phase roadmap. Written so context isn't lost across sessions/compaction. Compani
 
 ## ▶ Resume here (last session end)
 
-**Current state** — branch `main`, **1,434 tests** passing; run
+**Current state** — branch `main`, **1,444 tests** passing; run
 `npx tsc --noEmit && npx vitest run && npm run build` to confirm.
 
-**Latest — the rest of *Ultimate Magic*'s cleric spells.** 75 spells, 1st to 9th, which with remove
+**Latest — spells opposed to your alignment.** A cleric, druid, hunter, inquisitor or warpriest cannot
+cast spells of an alignment opposed to their own or their deity's. Those are the only five classes whose
+pages print the rule (`ClassDef.noOpposedSpells`); an oracle, shaman, paladin, ranger or witch is not bound.
+- **Data:** `spell-alignments.ts` has the 57 spells that print a chaotic, evil, good or lawful descriptor,
+  read off the page of every spell in the catalogue. A new spell with one has to be added there.
+- **Rule:** `opposedSpell` in `engine/spell-alignment.ts`. `CastingBlock.opposedSpells` carries the result
+  to the play mat, and the builder's spell options come back `legal: false` with the reason.
+- **Shown, not hidden:** an opposed spell stays in the lists as "(evil: opposed)" and cannot be picked,
+  because a spell left out looks like one the app does not have. One prepared before the alignment or
+  deity changed keeps its slot with a warning and cannot be cast; a known one raises an issue. Domain
+  slots follow the same rule. A spell an ally casts on you does not.
+- *Not decided for the player:* spells marked "[see text]" take the alignment of what is summoned or
+  chosen (summon monster, the planar allies and bindings, elemental swarm, align weapon).
+
+**Prior — the rest of *Ultimate Magic*'s cleric spells.** 75 spells, 1st to 9th, which with remove
 sickness and interplanetary teleport is every spell the book puts on the cleric list. Each was read off
 its own d20pfsrd page and tagged for every class we model that gets it, not only the cleric.
 - **Checked from two directions.** The rows come from each spell's own "Level" line; the table in
@@ -27,8 +41,6 @@ its own d20pfsrd page and tagged for every class we model that gets it, not only
   a class's spells with `castableBy`, not with `lists.includes`.
 - **Interplanetary teleport** was wrong: it said "same solar system" and V, S. It has no range limit and
   is verbal only.
-- *Not enforced, as before:* a divine caster cannot cast spells opposed to their own or their deity's
-  alignment. The catalogue has no descriptors, so a good cleric is offered dread bolt.
 
 **Prior — remove sickness, scabbard of keen edges, pearls of power.** Rules and prices read off each
 page on d20pfsrd.

@@ -8,6 +8,7 @@ import type { AttackLine, BlessingsBlock, BreakdownLine, CastingBlock, Companion
 import { resolveCompanion, type CompanionContext } from './companion';
 import { ABILITIES, abilityMod, abilitiesWithEffects } from './types';
 import { evalPredicate, explainFailure, type PredicateCtx } from './predicates';
+import { opposedSpell } from './spell-alignment';
 import { stack, type Contribution } from './stack';
 import {
   armorCheckPenaltyReduction, armorQualityBonus, compositeBowEffect, qualityCost, qualityPrefix,
@@ -1533,6 +1534,11 @@ export function resolve(doc: CharacterDoc): Resolution {
       const schoolName = C.schoolById.get((dec.classChoices['school'] ?? [])[0])?.name ?? 'School';
       bonusSlot = { kind: 'school', label: schoolName, school: schoolName };
     }
+    const opposedSpells: NonNullable<CastingBlock['opposedSpells']> = {};
+    for (const s of C.SPELLS) {
+      const clash = opposedSpell(s, c.klass, dec.alignment, C.deityById.get(dec.deityId ?? ''));
+      if (clash) opposedSpells[s.id] = clash;
+    }
     return [{
       classId: c.klass.id,
       className: c.klass.name,
@@ -1548,6 +1554,7 @@ export function resolve(doc: CharacterDoc): Resolution {
         : {}),
       // Each class's DC uses its own casting ability.
       dcBase: 10 + mods[csc.ability],
+      ...(Object.keys(opposedSpells).length ? { opposedSpells } : {}),
       ...(bonusSlot ? { bonusSlot } : {}),
       ...(csc.diminished ? { diminished: true } : {}),
       ...(csc.diminishedKnown ? { diminishedKnown: true } : {}),
@@ -2792,11 +2799,16 @@ function buildSlotsAndIssues(
     // but wizard 3 must appear at the right level for each caster.
     const spellsAt = (lvl: number) => listSpells.filter((s) => C.spellLevelOn(s, sc.list) === lvl);
     const opposed = new Set((dec.classChoices['opposition'] ?? []).map((o) => C.schoolById.get(o)?.name ?? o));
-    const optFor = (s: C.SpellDef): SlotOption => ({
-      id: s.id, name: s.name, desc: s.summary, tags: [s.school],
-      legal: true, caution: opposed.has(s.school) ? 'opposed — double slot' : undefined,
-      meta: { level: C.spellLevelOn(s, sc.list), school: s.school },
-    });
+    const deity = C.deityById.get(dec.deityId ?? '');
+    const optFor = (s: C.SpellDef): SlotOption => {
+      const clash = opposedSpell(s, klass, dec.alignment, deity);
+      return {
+        id: s.id, name: s.name, desc: s.summary, tags: [s.school],
+        legal: !clash, whyNot: clash?.why,
+        caution: opposed.has(s.school) ? 'opposed — double slot' : undefined,
+        meta: { level: C.spellLevelOn(s, sc.list), school: s.school },
+      };
+    };
     const M = ctx.maxSpellLevel;
 
     if (sc.kind === 'spontaneous') {

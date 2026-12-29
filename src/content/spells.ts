@@ -1,4 +1,5 @@
 import type { SpellDef, SpellList } from './model';
+import { SPELL_ALIGNMENTS } from './spell-alignments';
 import { SPELL_ATTACKERS, SPELL_BUFFS, SPELL_DAMAGE } from './spell-effects';
 
 // Level 0-1 spells across the arcane/divine/druid/bard lists. Enough to exercise the
@@ -1171,6 +1172,8 @@ for (const s of SPELLS) {
   if (buff) s.buff = buff;
   const damage = SPELL_DAMAGE[s.id];
   if (damage) s.damage = damage;
+  const alignments = SPELL_ALIGNMENTS[s.id];
+  if (alignments) s.alignments = alignments;
   const attacker = SPELL_ATTACKERS[s.id];
   if (attacker) s.attacker = attacker;
   // Overlay the lists that are drawn from other lists rather than authored per spell: witch, and
