@@ -11,7 +11,7 @@ export {
   DEITIES, deityById, DOMAINS, domainById, BLESSINGS, blessingById, SCHOOLS, schoolById,
   BLOODLINES, bloodlineById, LANGUAGES,
 } from './deities';
-export { SPELLS, spellById, spellLevelOn } from './spells';
+export { SPELLS, spellById, spellLevelOn, castableBy } from './spells';
 export { CRB_SPELL_LISTS } from './crb-spell-lists';
 export { METAMAGIC, metamagicById, effectiveSpellLevel, dcSpellLevel } from './metamagic';
 export type { MetamagicDef } from './metamagic';

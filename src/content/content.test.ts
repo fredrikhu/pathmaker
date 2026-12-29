@@ -1070,9 +1070,9 @@ describe('the remaining class spell lists', () => {
     const bands: [string, number, number, number][] = [
       // list, spells carried, lowest level, highest level
       ['alchemist', 94, 1, 6],
-      ['bloodrager', 83, 1, 4],
-      ['summoner', 136, 0, 6],
-      ['shaman', 225, 0, 9],
+      ['bloodrager', 89, 1, 4],
+      ['summoner', 143, 0, 6],
+      ['shaman', 233, 0, 9],
     ];
     for (const [list, count, lo, hi] of bands) {
       const spells = on(list);
@@ -1165,7 +1165,7 @@ describe('inquisitor and magus spell lists', () => {
     // Counts, so a spell silently dropping off either list fails here. They are the intersection
     // of each class's d20pfsrd list page with the spells we stock, which is why they are not the
     // full published lists (191 and 148 rows respectively, once third-party rows are excluded).
-    expect(on('inquisitor').length).toBe(156);
+    expect(on('inquisitor').length).toBe(168);
     expect(on('magus').length).toBe(124);
     for (const list of ['inquisitor', 'magus'] as const) {
       for (const s of on(list)) {
@@ -1226,6 +1226,166 @@ describe('spells — Ultimate Magic', () => {
     expect(at.rounds).toBe(300);
     expect(at.effects).toEqual([{ target: 'save:all', type: 'morale', value: 4, note: 'Remove Sickness',
       condition: 'against disease, nausea and sickened effects' }]);
+  });
+
+  // The whole of the book's cleric list, read off d20pfsrd's class list pages. The rows in spells.ts
+  // were written from the other direction, each spell's own "Level" line, so a slip in either shows.
+  const EXPECTED: Record<string, string> = {
+    'decompose-corpse': 'divine 1 arcane 1 druid 1 witch 1',
+    'diagnose-disease': 'divine 1 druid 1 witch 1 paladin 1 ranger 1',
+    'forbid-action': 'divine 1 inquisitor 1',
+    'know-the-enemy': 'divine 1 paladin 1 ranger 1 inquisitor 1',
+    'murderous-command': 'divine 1',
+    'ray-of-sickening': 'divine 1 arcane 1 druid 1 witch 1 bloodrager 1 summoner 1',
+    'remove-sickness': 'divine 1 druid 1 witch 1',
+    'restore-corpse': 'divine 1 arcane 1 druid 1 witch 1',
+    'sanctify-corpse': 'divine 1 witch 1 paladin 1 inquisitor 1',
+    'summon-minor-monster': 'divine 1 arcane 1 bard 1 witch 1 summoner 1',
+    'lesser-animate-dead': 'divine 2 arcane 3 shaman 2',
+    'arrow-of-law': 'divine 2 paladin 2',
+    'boiling-blood': 'divine 2 arcane 2 bard 2 witch 2 bloodrager 2',
+    'compassionate-ally': 'divine 2 arcane 2 bard 2',
+    'delay-pain': 'divine 2 arcane 2 bard 2 witch 2 inquisitor 2 bloodrager 2',
+    'disfiguring-touch': 'divine 2 arcane 2 witch 2 bloodrager 2',
+    'dread-bolt': 'divine 2',
+    'imbue-with-aura': 'divine 2',
+    'masterwork-transformation': 'divine 2 arcane 2 bard 2 druid 2 witch 2',
+    'protective-penumbra': 'divine 2 arcane 2 witch 2',
+    'shard-of-chaos': 'divine 2',
+    'spear-of-purity': 'divine 2',
+    'surmount-affliction': 'divine 2 inquisitor 2',
+    'web-shelter': 'divine 2 arcane 2 druid 2 witch 2 ranger 2 summoner 2 shaman 2',
+    'agonize': 'divine 3 arcane 4 summoner 3',
+    'archons-aura': 'divine 3 paladin 3',
+    'badgers-ferocity': 'divine 3 arcane 2 druid 3 ranger 2',
+    'blessing-of-the-mole': 'divine 3 paladin 3 ranger 3 inquisitor 3',
+    'ki-leech': 'divine 3 arcane 3 witch 3',
+    'sands-of-time': 'divine 3 arcane 3 witch 3 shaman 4',
+    'symbol-of-healing': 'divine 3 witch 4 paladin 4',
+    'vision-of-hell': 'divine 3 arcane 3 bard 3 witch 3 bloodrager 3',
+    'aura-of-doom': 'divine 4',
+    'blood-crow-strike': 'divine 4',
+    'control-summoned-creature': 'divine 4 arcane 4 bard 3 summoner 3',
+    'fleshworm-infestation': 'divine 4 arcane 4 witch 4 inquisitor 4',
+    'oracles-vessel': 'divine 4',
+    'plague-carrier': 'divine 4 arcane 5 druid 4 witch 5',
+    'ride-the-waves': 'divine 4 arcane 4 druid 4 witch 4 bloodrager 4 shaman 4',
+    'soothe-construct': 'divine 4 arcane 5',
+    'spit-venom': 'divine 4 druid 3 witch 3 shaman 4',
+    'symbol-of-revelation': 'divine 4 arcane 4 witch 4',
+    'symbol-of-slowing': 'divine 4 arcane 4 witch 4',
+    'terrible-remorse': 'divine 4 arcane 4 bard 3 inquisitor 3',
+    'lesser-astral-projection': 'divine 5 arcane 5',
+    'greater-contagion': 'divine 5 arcane 6 druid 5 witch 5',
+    'curse-of-magic-negation': 'divine 5 arcane 4 witch 4 inquisitor 4',
+    'major-curse': 'divine 5 arcane 6 witch 5 shaman 5',
+    'fickle-winds': 'divine 5 arcane 5 druid 5 ranger 3',
+    'greater-forbid-action': 'divine 5 inquisitor 5',
+    'holy-ice': 'divine 5',
+    'rapid-repair': 'divine 5 arcane 5',
+    'reprobation': 'divine 5 druid 5 paladin 4 inquisitor 4',
+    'serenity': 'divine 5 arcane 6 bard 4',
+    'symbol-of-scrying': 'divine 5 arcane 5 witch 5',
+    'unholy-ice': 'divine 5',
+    'cold-ice-strike': 'divine 6 arcane 6',
+    'epidemic': 'divine 6 arcane 7 druid 6 witch 6',
+    'joyful-rapture': 'divine 6 arcane 7 bard 5',
+    'plague-storm': 'divine 6 arcane 7 druid 6 witch 6',
+    'symbol-of-sealing': 'divine 6 arcane 6 witch 6',
+    'bestow-grace-of-the-champion': 'divine 7 paladin 4',
+    'circle-of-clarity': 'divine 7 arcane 7 shaman 8',
+    'lesser-create-demiplane': 'divine 7 arcane 7 witch 7 summoner 5',
+    'lunar-veil': 'divine 7 arcane 7 witch 7',
+    'waves-of-ecstasy': 'divine 7 arcane 7 bard 6 witch 7',
+    'call-construct': 'divine 8 arcane 8',
+    'create-demiplane': 'divine 8 arcane 8 witch 8 summoner 6',
+    'orb-of-the-void': 'divine 8 arcane 8',
+    'greater-create-demiplane': 'divine 9 arcane 9 witch 9',
+    'cursed-earth': 'divine 9 arcane 9 witch 9',
+    'interplanetary-teleport': 'divine 9 arcane 9',
+    'overwhelming-presence': 'divine 9 arcane 9 bard 6 inquisitor 6',
+    'polar-midnight': 'divine 9 druid 9 witch 9 shaman 9',
+    'symbol-of-strife': 'divine 9 arcane 9 witch 9',
+    'symbol-of-vulnerability': 'divine 9 arcane 9 witch 9',
+    'wooden-phalanx': 'divine 9 arcane 9',
+  };
+
+  it('carries every cleric spell of the book, on exactly the lists that have it, at their levels', () => {
+    expect(C.SPELLS.filter((s) => s.source === 'Ultimate Magic').map((s) => s.id).sort()).toEqual(Object.keys(EXPECTED).sort());
+    const wrong: string[] = [];
+    for (const [id, want] of Object.entries(EXPECTED)) {
+      const s = C.spellById.get(id)!;
+      // The hunter's list is worked out from the druid's and ranger's, so it is checked below.
+      const got = s.lists.filter((l) => l !== 'hunter').map((l) => `${l} ${C.spellLevelOn(s, l)}`).sort().join(', ');
+      const expected = (want.match(/[a-z]+ \d/g) ?? []).sort().join(', ');
+      if (got !== expected) wrong.push(`${id}: ours ${got}; published ${expected}`);
+    }
+    expect(wrong, wrong.join('\n')).toEqual([]);
+  });
+
+  it('gives the hunter the druid and ranger ones, at the lower of the two levels', () => {
+    const hunter = (id: string) => (C.spellById.get(id)!.lists.includes('hunter') ? C.spellLevelOn(C.spellById.get(id)!, 'hunter') : null);
+    expect(hunter('badgers-ferocity')).toBe(2);     // druid 3, ranger 2
+    expect(hunter('fickle-winds')).toBe(3);         // druid 5, ranger 3
+    expect(hunter('blessing-of-the-mole')).toBe(3); // ranger only
+    expect(hunter('plague-storm')).toBe(6);         // druid 6, the last level a hunter gets
+    expect(hunter('polar-midnight')).toBeNull();    // druid 9
+    expect(hunter('dread-bolt')).toBeNull();
+  });
+
+  it('keeps the oracle’s own spell away from the cleric and warpriest who share the list', () => {
+    const vessel = C.spellById.get('oracles-vessel')!;
+    expect(C.castableBy(vessel, 'divine', 'oracle')).toBe(true);
+    expect(C.castableBy(vessel, 'divine', 'cleric')).toBe(false);
+    expect(C.castableBy(vessel, 'divine', 'warpriest')).toBe(false);
+    // It is the only one, and it names a class that reads the list it is on.
+    const only = C.SPELLS.filter((s) => s.onlyClass);
+    expect(only.map((s) => s.id)).toEqual(['oracles-vessel']);
+    for (const s of only) expect(s.lists).toContain(C.classById.get(s.onlyClass!)!.spellcasting!.list);
+    // An ordinary spell needs only the list.
+    const mole = C.spellById.get('blessing-of-the-mole')!;
+    expect(C.castableBy(mole, 'divine', 'warpriest')).toBe(true);
+    expect(C.castableBy(mole, 'arcane', 'wizard')).toBe(false);
+  });
+
+  it('rolls the damage each page prints', () => {
+    const at = (id: string, cl: number) => C.spellById.get(id)!.damage!.at(cl);
+    const note = (id: string, cl: number) => C.spellById.get(id)!.damage!.note!(cl);
+    // "1d8 points of damage per two caster levels (maximum 5d8)", and to an opposed outsider "1d6
+    // points of damage per caster level (maximum 10d6)".
+    for (const [id, foe, rider] of [['arrow-of-law', 'chaotic', 'dazed'], ['dread-bolt', 'good', 'sickened'],
+      ['shard-of-chaos', 'lawful', 'slowed'], ['spear-of-purity', 'evil', 'blinded']]) {
+      expect([3, 4, 5, 9, 10, 20].map((cl) => at(id, cl)), id).toEqual(['1d8', '2d8', '2d8', '4d8', '5d8', '5d8']);
+      expect(note(id, 7), id).toContain(`${foe} outsiders take 7d6 and are ${rider}`);
+      expect(note(id, 14), id).toContain('10d6');
+    }
+    expect([5, 15, 18].map((cl) => at('sands-of-time', cl))).toEqual(['3d6+5', '3d6+15', '3d6+15']);
+    expect([5, 15, 18].map((cl) => at('symbol-of-healing', cl))).toEqual(['2d8+5', '2d8+15', '2d8+15']);
+    expect(C.spellById.get('symbol-of-healing')!.damage!.label).toBe('healed');
+    expect([11, 15, 20].map((cl) => at('cold-ice-strike', cl))).toEqual(['11d6', '15d6', '15d6']);
+    expect(at('polar-midnight', 17)).toBe('5d6');
+    expect(at('serenity', 9)).toBe('3d6');
+    expect(at('terrible-remorse', 7)).toBe('1d8');
+    expect(at('fleshworm-infestation', 7)).toBe('1d6');
+    // One javelin per caster level, maximum 15; 1d6 and 1 cold each, the last point only for some.
+    for (const [id, water] of [['holy-ice', 'holy'], ['unholy-ice', 'unholy']]) {
+      expect(at(id, 9), id).toBe('1d6+1');
+      expect(note(id, 9), id).toContain(`${water} water harms; 9 javelins`);
+      expect(note(id, 20), id).toContain('15 javelins');
+    }
+  });
+
+  it('runs only the ones that are numbers on your own sheet', () => {
+    expect(C.SPELLS.filter((s) => s.source === 'Ultimate Magic' && s.buff).map((s) => s.id).sort())
+      .toEqual(['blessing-of-the-mole', 'circle-of-clarity', 'protective-penumbra', 'remove-sickness', 'ride-the-waves']);
+    const at = (id: string, cl: number) => C.spellById.get(id)!.buff!.at(cl);
+    expect(at('protective-penumbra', 3).rounds).toBe(300);       // 10 minutes a level
+    expect(at('blessing-of-the-mole', 7).rounds).toBe(70);       // 1 minute a level
+    expect(at('ride-the-waves', 10).rounds).toBe(6000);          // 1 hour a level
+    expect(at('circle-of-clarity', 13).rounds).toBe(13);         // 1 round a level
+    // "a bonus equal to half your caster level (maximum +10)"
+    const sight = (cl: number) => at('circle-of-clarity', cl).effects.find((e) => e.target === 'skill:perception')!.value;
+    expect([13, 14, 20, 24].map(sight)).toEqual([6, 7, 10, 10]);
   });
 });
 

@@ -13,7 +13,7 @@ import { vitals, takeLethal, takeNonlethal, heal as healHp } from '../engine/vit
 import { allyCastableBuffs, castChoice, defaultCastChoice, moveWeaponBuff, spellBuffTimer, spellDamageAt, spellAttackerTimer, weaponOfTimer, type CastChoice } from '../engine/buffs';
 import { activateWornItem, recallSpell, setWornUses, startWornSpell } from '../engine/worn-items';
 import { spendAction, resetActions, COMMON_ACTIONS, type ActionCost } from '../engine/actions';
-import { CONDITIONS, conditionById, SPELLS, spellById, spellLevelOn, classById, skillById, METAMAGIC, effectiveSpellLevel, dcSpellLevel, type MetamagicDef } from '../content/index';
+import { CONDITIONS, conditionById, SPELLS, spellById, spellLevelOn, castableBy, classById, skillById, METAMAGIC, effectiveSpellLevel, dcSpellLevel, type MetamagicDef } from '../content/index';
 import { useCharacter } from './useCharacter';
 import { useTip } from './Tooltip';
 import { spellCard, spellLevelLabel, spellStatLine } from './spellInfo';
@@ -195,7 +195,7 @@ export function PlaySheet({ id }: { id: string }) {
     if (!csc) return [];
     const pool = csc.kind === 'prepared-book'
       ? (spellbook[level] ?? []).map((id) => spellById.get(id)!).filter(Boolean)
-      : SPELLS.filter((s) => s.lists.includes(csc.list as never) && spellLevelOn(s, csc.list) === level);
+      : SPELLS.filter((s) => castableBy(s, csc.list, cls) && spellLevelOn(s, csc.list) === level);
     return pool.slice().sort((a, b) => a.name.localeCompare(b.name));
   };
 
@@ -382,7 +382,7 @@ export function PlaySheet({ id }: { id: string }) {
   const castingBlockFor = (spellId: string) => {
     const sp = spellById.get(spellId);
     if (!sp) return null;
-    const matching = sheet.casting.filter((b) => sp.lists.includes(b.list as never));
+    const matching = sheet.casting.filter((b) => castableBy(sp, b.list, b.classId));
     return matching.length ? matching.reduce((best, b) => (b.casterLevel > best.casterLevel ? b : best)) : null;
   };
   const casterLevelFor = (spellId: string): number | null => castingBlockFor(spellId)?.casterLevel ?? null;
@@ -1679,7 +1679,7 @@ function MetamagicSpontaneousTool({ block, ownedMeta, usedAt, spend, rollDamageF
   const slots = block.slots ?? [];
   const maxLevel = slots.reduce((m, n, l) => (n > 0 ? l : m), 0);
   const options = list
-    ? SPELLS.filter((s) => s.lists.includes(list as never) && spellLevelOn(s, list) >= 1 && spellLevelOn(s, list) <= maxLevel)
+    ? SPELLS.filter((s) => castableBy(s, list, block.classId) && spellLevelOn(s, list) >= 1 && spellLevelOn(s, list) <= maxLevel)
         .slice().sort((a, b) => spellLevelOn(a, list) - spellLevelOn(b, list) || a.name.localeCompare(b.name))
     : [];
   const sp = spellId ? spellById.get(spellId) : undefined;

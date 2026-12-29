@@ -6,10 +6,31 @@ phase roadmap. Written so context isn't lost across sessions/compaction. Compani
 
 ## ▶ Resume here (last session end)
 
-**Current state** — branch `main`, **1,422 tests** passing; run
+**Current state** — branch `main`, **1,434 tests** passing; run
 `npx tsc --noEmit && npx vitest run && npm run build` to confirm.
 
-**Latest — remove sickness, scabbard of keen edges, pearls of power.** Rules and prices read off each
+**Latest — the rest of *Ultimate Magic*'s cleric spells.** 75 spells, 1st to 9th, which with remove
+sickness and interplanetary teleport is every spell the book puts on the cleric list. Each was read off
+its own d20pfsrd page and tagged for every class we model that gets it, not only the cleric.
+- **Checked from two directions.** The rows come from each spell's own "Level" line; the table in
+  `content.test.ts` comes from the 13 class list pages. The two agree on all 77. Spells of the book that no
+  cleric gets are still missing.
+- **Rolled:** arrow of law, dread bolt, shard of chaos, spear of purity, sands of time, symbol of healing,
+  holy and unholy ice, cold ice strike, polar midnight, serenity, terrible remorse, fleshworm infestation.
+- **Running effects:** blessing of the mole, ride the waves, circle of clarity, protective penumbra. The
+  last two only matter in some circumstances, so they are offered on the roll and never in a total.
+- **Only described, though they have numbers:** badger's ferocity (lasts as long as you concentrate, which
+  no timer length describes) and bestow grace of the champion (adds the target's own Charisma to saves,
+  which `SpellBuffDef.at` is not told).
+- **Oracle's vessel** is an oracle spell and not a cleric one, but the three classes share the `divine`
+  list. `SpellDef.onlyClass` and `castableBy` keep it out of the cleric's and warpriest's pickers. Filter
+  a class's spells with `castableBy`, not with `lists.includes`.
+- **Interplanetary teleport** was wrong: it said "same solar system" and V, S. It has no range limit and
+  is verbal only.
+- *Not enforced, as before:* a divine caster cannot cast spells opposed to their own or their deity's
+  alignment. The catalogue has no descriptors, so a good cleric is offered dread bolt.
+
+**Prior — remove sickness, scabbard of keen edges, pearls of power.** Rules and prices read off each
 page on d20pfsrd.
 - **Remove sickness** was reported as impossible to pick on a warpriest. It was simply not in the
   catalogue: it is from *Ultimate Magic*, and beyond the Core Rulebook only 20 spells had been authored.
@@ -1806,8 +1827,8 @@ Still open from that audit:
   all — the attack line is built around a damage string, so listing it would print a damage figure
   the weapon does not have. **Feats**: the full **Core Rulebook** catalogue (~173 feats across
   combat/general/skill/spellcasting/metamagic/item-creation) — the whole CRB list is now authored,
-  verified against d20pfsrd; splatbook feats remain out of scope. **Spells**: 620 across levels 0–9,
-  covering 609 of the 610 distinct Core Rulebook spells on the four class lists — the CRB set is
+  verified against d20pfsrd; splatbook feats remain out of scope. **Spells**: 718 across levels 0–9 (97 of them
+  from other books: 77 *Ultimate Magic*, 19 *Advanced Player's Guide*, 1 *Monster Codex*), covering 609 of the 610 distinct Core Rulebook spells on the four class lists — the CRB set is
   **complete** (the sole omission is Blot, a splatbook spell d20pfsrd mis-sources to the CRB). Every list membership and
   per-list level is checked against a committed scrape of the four class lists by `spell-lists.test.ts`.
   The five ability-boost buffs (Cat's Grace … Owl's Wisdom), Longstrider, Heroism/Greater Heroism and

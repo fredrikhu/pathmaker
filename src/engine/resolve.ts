@@ -2787,7 +2787,7 @@ function buildSlotsAndIssues(
   // kept the bloodrager and the vampire hunter from ever picking a spell.
   if (klass?.spellcasting) {
     const sc = klass.spellcasting;
-    const listSpells = C.SPELLS.filter((s) => s.lists.includes(sc.list));
+    const listSpells = C.SPELLS.filter((s) => C.castableBy(s, sc.list, klass.id));
     // Filter by the spell's level *on this class's list*, not its flat level — a spell that is bard 2
     // but wizard 3 must appear at the right level for each caster.
     const spellsAt = (lvl: number) => listSpells.filter((s) => C.spellLevelOn(s, sc.list) === lvl);

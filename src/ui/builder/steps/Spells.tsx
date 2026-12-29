@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import type { CharCtl } from '../../Builder';
-import { spellById, SPELLS, classById, spellLevelOn } from '../../../content/index';
+import { spellById, SPELLS, classById, spellLevelOn, castableBy } from '../../../content/index';
 import { effectiveClass, readDecisions } from '../../../engine/resolve';
 import { TermSpan } from '../../Tooltip';
 import { revealSplitDetail, showSplitList, useSnapPanels } from '../bits';
@@ -28,7 +28,7 @@ export function SpellsStep({ ch }: { ch: CharCtl }) {
   // not the arcanist's arcane list), and the per-list spell level (witch cures sit a level higher).
   const list = effectiveClass(klass, readDecisions(doc)).spellcasting?.list ?? klass.spellcasting.list;
   const lvlOf = (sp: (typeof SPELLS)[number]) => spellLevelOn(sp, list);
-  const spellsOnList = SPELLS.filter((s) => s.lists.includes(list as never));
+  const spellsOnList = SPELLS.filter((s) => castableBy(s, list, klass.id));
   const schools = [...new Set(spellsOnList.map((s) => s.school))].sort();
 
   const slotForLevel = (L: number) => slots.find((s) => s.id === `spell-picks-L${L}`);

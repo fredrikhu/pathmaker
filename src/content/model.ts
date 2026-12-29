@@ -736,6 +736,9 @@ export interface SpellDef {
   /** Per-list level overrides for spells whose level differs by list (e.g. Hold Person is bard 2
    *  but sorcerer/wizard 3). A list absent here uses the flat `level`. */
   levelByList?: Partial<Record<SpellList, number>>;
+  /** Set when only one of the classes that share a list gets the spell (oracle's vessel, which is
+   *  not a cleric spell). `castableBy` applies it. */
+  onlyClass?: string;
   /** The book a spell comes from, when it is not the Core Rulebook. Absent means Core, which is
    *  what the CRB list audit keys off: a splatbook spell that omits this is reported as an id the
    *  audit cannot account for, rather than quietly widening what "complete" means. */

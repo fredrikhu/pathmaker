@@ -259,4 +259,40 @@ export const SPELL_ROLE_OVERRIDES: Record<string, SpellRole> = {
   goodberry: 'healer',
   reincarnate: 'healer',
   'stone-to-flesh': 'healer',
+
+  // --- Ultimate Magic's cleric spells ---
+  // Debuffs filed under schools that read as buffing or blasting, or that a personal range or a
+  // damage roll would have misplaced.
+  'archons-aura': 'controller',
+  'aura-of-doom': 'controller',
+  'disfiguring-touch': 'controller',
+  'boiling-blood': 'controller',
+  'spit-venom': 'controller',
+  'sands-of-time': 'controller',
+  'fleshworm-infestation': 'controller',
+  'terrible-remorse': 'controller',
+  serenity: 'controller',
+  'curse-of-magic-negation': 'controller',
+  'symbol-of-slowing': 'controller',
+  'symbol-of-sealing': 'controller',
+  'symbol-of-vulnerability': 'controller',
+  // The toolbox: corpses, constructs, crafting, planes and knowledge.
+  'decompose-corpse': 'utility',
+  'restore-corpse': 'utility',
+  'sanctify-corpse': 'utility',
+  'know-the-enemy': 'utility',
+  'imbue-with-aura': 'utility',
+  'masterwork-transformation': 'utility',
+  'web-shelter': 'utility',
+  agonize: 'utility',
+  'soothe-construct': 'utility',
+  'call-construct': 'utility',
+  reprobation: 'utility',
+  'lesser-astral-projection': 'utility',
+  'lesser-create-demiplane': 'utility',
+  'create-demiplane': 'utility',
+  'greater-create-demiplane': 'utility',
+  // Helpful to an ally, but neither reads that way from its save.
+  'delay-pain': 'buffer',
+  'joyful-rapture': 'healer',
 };
