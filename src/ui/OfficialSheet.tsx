@@ -625,7 +625,7 @@ function PageTwo({ doc, sheet }: { doc: CharacterDoc; sheet: Sheet }) {
     ...sheet.defenses.dr.map((d) => `DR ${d.amount}/${d.bypass}`),
     ...sheet.defenses.resistances.map((r) => `Resist ${r.type} ${r.amount}`),
     ...itemAbilities,
-    // Several worn items do something the engine never turns into a number — boots of speed, the
+    // Several worn items do something that is not a standing number — boots of speed, the
     // jump half of striding and springing, goggles of night. Printed nowhere else, they would be
     // paid for and then forgotten, so their text goes here with everything else you can do.
     ...sheet.worn.filter((w) => w.active).map((w) => `${w.name} — ${w.desc}`),

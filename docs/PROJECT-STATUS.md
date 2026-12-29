@@ -6,10 +6,33 @@ phase roadmap. Written so context isn't lost across sessions/compaction. Compani
 
 ## ▶ Resume here (last session end)
 
-**Current state** — branch `main`, **1,387 tests** passing; run
+**Current state** — branch `main`, **1,403 tests** passing; run
 `npx tsc --noEmit && npx vitest run && npm run build` to confirm.
 
-**Latest — magic weapon and greater magic weapon are calculated.** Both were description-only. They now
+**Latest — more worn items, and boots of speed you can switch on.** All rules and prices read off each
+item's d20pfsrd page.
+- **Boots of speed** were description-only. **use** on the play mat starts haste, and it runs until
+  **stop** or until the day's 10 rounds are gone. A round is counted when it ends (`Timer.drawsOn`, spent
+  in `tick`), so stopping at the start of your turn does not cost that turn; a round stopped in the same
+  round it began still counts as one. Stopping partway through a later round does not charge for that
+  round; the pips correct it by hand (`setWornUses`, which moves the time left with them).
+- **Bracers of falcon's aim** (4,000 gp, wrists): *aspect of the falcon* for 1 minute, once a day. The
+  bows' 19–20/×3 is still a caveat, not a number, as it is for the spell.
+- **Belt of physical perfection, headband of mental superiority** (16,000 / 64,000 / 144,000 gp) and
+  **headband of mental prowess** (10,000 / 40,000 / 90,000 gp, one item per ability pair), from the
+  generator the belt of physical might uses. The skill ranks an Intelligence headband grants are not
+  added, as was already true of the headband of vast intelligence; the new ones say so.
+- **Luckstone** (20,000 gp, slotless): +1 luck on saves, skills and initiative, which is a Dexterity
+  check.
+- **Two rules fixes these needed.** The same spell running twice now counts once, the stronger casting
+  of each bonus ("Multiple haste effects don't stack"); two hastes used to add +2 to attack and AC. And
+  haste's +30 ft is an enhancement bonus, as the spell says, so it no longer adds to longstrider or
+  expeditious retreat.
+- *Next in line:* scabbard of keen edges (16,000 gp; needs a running effect that widens one weapon's
+  threat range, which *keen edge* would use too) and pearls of power (have to restore a spent prepared
+  slot). Tests: `worn-items.test.ts`, and "worn magic items" in `resolve.test.ts`.
+
+**Prior — magic weapon and greater magic weapon are calculated.** Both were description-only. They now
 run like any other buff, on one weapon: +1 for 1 minute per caster level, and +1 per four caster levels
 (max +5) for 1 hour per level. They use the scabbard's `Timer.weaponEnhancement`, so the higher of the
 spell, the scabbard and the weapon's own bonus applies.
@@ -1669,13 +1692,13 @@ Still open from that audit:
       jump-only, so it is carried as a `condition` and shown as an annotation, never in the total.
       This required a small engine change: `speed` is now an effect target (applied after any
       armour/load reduction, which is computed from base land speed).
-    - **Boots of speed and goggles of night** are carried with an empty `effects` list: the engine
-      does not model haste or darkvision as a number, so they cost gold and claim a slot but claim
-      no bonus anywhere. A content test requires every such item to carry a description, so an item
+    - **Goggles of night** are carried with an empty `effects` list: the engine does not model
+      darkvision as a number, so they cost gold and claim a slot but claim no bonus anywhere. A content test requires every such item to carry a description, so an item
       with no modelled effect can never be a silent gold sink.
     - **The scabbard of vigor** (1,800 gp) is the first **`slotless`** item: that slot has no
       capacity limit, so it never suppresses or is suppressed by anything. It has no standing effect;
-      its once-a-day bonus is started from the play mat (see "Latest" at the top).
+      its once-a-day bonus is started from the play mat, like boots of speed and bracers of falcon's
+      aim (`WondrousItemDef.activation`).
     - `WondrousItemDef.tiered` distinguishes +N families (checked against the bonus² curve by a
       content test) from flat-priced items, which have no curve to check.
   - Not modelled: specific magic items (named weapons/armour) and consumable wondrous items. The

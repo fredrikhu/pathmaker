@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { loadCharacter } from '../storage/store';
 import { newCharacter } from '../engine/character';
-import { ABILITIES, abilityMod, emptyPlayState, normalizePlayState, fmtMod, type Ability, type ActionType, type CastingBlock, type CompanionPlayState, type DamageKind, type PlayState, type Timer, type WornActivation } from '../engine/types';
+import { ABILITIES, abilityMod, emptyPlayState, normalizePlayState, fmtMod, type Ability, type ActionType, type CastingBlock, type CompanionPlayState, type DamageKind, type PlayState, type Timer, type WornSpellPower, type WornWeaponPower } from '../engine/types';
 import {
   advanceTime, nextRound, startEncounter, endEncounter, addTimer, removeTimer, rest as restPlay,
   durationLabel, ROUNDS_PER_MINUTE, ROUNDS_PER_HOUR,
@@ -11,7 +11,7 @@ import { rollAttack, rollCheck, rollDamage, rollSave, rollMissChance, threatRang
 import { applyDamage, bypassOptions, ENERGY_TYPES } from '../engine/damage';
 import { vitals, takeLethal, takeNonlethal, heal as healHp } from '../engine/vitals';
 import { allyCastableBuffs, castChoice, defaultCastChoice, moveWeaponBuff, spellBuffTimer, spellDamageAt, spellAttackerTimer, weaponChoices, type CastChoice } from '../engine/buffs';
-import { activateWornItem } from '../engine/worn-items';
+import { activateWornItem, setWornUses, startWornSpell } from '../engine/worn-items';
 import { spendAction, resetActions, COMMON_ACTIONS, type ActionCost } from '../engine/actions';
 import { CONDITIONS, conditionById, SPELLS, spellById, spellLevelOn, classById, skillById, METAMAGIC, effectiveSpellLevel, dcSpellLevel, type MetamagicDef } from '../content/index';
 import { useCharacter } from './useCharacter';
@@ -577,7 +577,7 @@ export function PlaySheet({ id }: { id: string }) {
                     {t.conditionId && <span className="tag tag-neutral" style={{ fontSize: 10 }}>{conditionById.get(t.conditionId)?.name}</span>}
                     {t.effects?.length ? (
                       <span className="text-muted" style={{ fontSize: 11 }}>
-                        {t.effects.map((e) => `${fmtMod(e.value)} ${e.target.replace('attack:', '').replace('damage:weapon', 'weapon damage').replace('save:all', 'saves').replace('skill:all', 'skills').replace('save:ref', 'Reflex')}${e.condition ? ` ${e.condition}` : ''}`).join(' · ')}
+                        {t.effects.map((e) => `${fmtMod(e.value)} ${e.target.replace('attack:', '').replace('damage:weapon', 'weapon damage').replace('save:all', 'saves').replace('skill:all', 'skills').replace(/^skill:(.+)$/, (_, id) => skillById.get(id)?.name ?? id).replace('save:ref', 'Reflex')}${e.condition ? ` ${e.condition}` : ''}`).join(' · ')}
                       </span>
                     ) : null}
                     {t.weaponEnhancement && (() => {
@@ -1259,7 +1259,8 @@ export function PlaySheet({ id }: { id: string }) {
       {/* Worn magic items. Their numbers already reach the stats above, but the items themselves
           were only ever visible in the builder — so at the table you could not answer "what am I
           wearing?" without leaving play. The ones whose effect the engine does not model as a
-          number (boots of speed, goggles of night) were invisible entirely. */}
+          number (goggles of night) were invisible entirely. The ones with a daily power are used
+          from here. */}
       {sheet.worn.length > 0 && (
         <div className="mat-panel" style={{ marginTop: 18 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
@@ -1277,11 +1278,20 @@ export function PlaySheet({ id }: { id: string }) {
                     side by side leave no room for either. */}
                 <div style={{ flex: '1 1 240px', minWidth: 0 }}>
                   <span className="text-muted" style={{ fontSize: 11.5 }}>{w.desc}</span>
-                  {w.activation && (
-                    <WornItemUse activation={w.activation} used={usedPoolAt(w.activation.poolId)}
-                      onSet={(v) => setUsedPool(w.activation!.poolId, v, w.activation!.perDay)}
-                      onUse={(weaponId, bonus) => applyClock((p) => activateWornItem(p, w, weaponId, bonus, `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`))} />
-                  )}
+                  {w.activation && (() => {
+                    const power = w.activation;
+                    const used = usedPoolAt(power.poolId);
+                    const onSet = (v: number) => applyClock((p) => setWornUses(p, power, v));
+                    const timerId = () => `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+                    return power.kind === 'weapon' ? (
+                      <WornWeaponUse activation={power} used={used} onSet={onSet}
+                        onUse={(weaponId, bonus) => applyClock((p) => activateWornItem(p, w, weaponId, bonus, timerId()))} />
+                    ) : (
+                      <WornSpellUse activation={power} used={used} onSet={onSet}
+                        onUse={() => applyClock((p) => startWornSpell(p, w, timerId()))}
+                        onStop={(id) => applyClock((p) => removeTimer(p, id))} />
+                    );
+                  })()}
                 </div>
                 {!w.active && <span style={{ fontSize: 11, color: 'var(--warn-fg)' }}>slot full, no effect</span>}
               </div>
@@ -1519,11 +1529,39 @@ function CastChoiceSelect({ choice, value, onChange }: { choice: CastChoice; val
   );
 }
 
-/** The controls for a worn item's daily power (scabbard of vigor): the weapon being drawn, the bonus
- *  to give it, and the button that spends the use. A bonus the weapon's own enhancement already
- *  matches is offered but disabled, since using it would waste the day's use. */
-function WornItemUse({ activation, used, onUse, onSet }: {
-  activation: WornActivation;
+/** The controls for a worn item that puts a spell on its wearer. Boots of speed run on a daily
+ *  allowance of rounds, so theirs is a switch; bracers of falcon's aim are used once and run out. */
+function WornSpellUse({ activation, used, onUse, onStop, onSet }: {
+  activation: WornSpellPower;
+  used: number;
+  onUse: () => void;
+  onStop: (timerId: string) => void;
+  onSet: (used: number) => void;
+}) {
+  const { perDay, duration, runningId, spellName, action } = activation;
+  const left = perDay - used;
+  const lasts = duration.unit === 'uses' ? `for ${durationLabel(duration.rounds)}.`
+    : 'until you stop it. Each round that ends uses one of the day’s rounds.';
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+      <PoolTrack used={used} max={perDay} unit={duration.unit === 'uses' ? 'per day' : 'rounds per day'} onSet={onSet} onAdjust={(d) => onSet(used + d)} />
+      {runningId ? (
+        <button className="btn btn-secondary" style={{ fontSize: 11 }} title="Switch it off and keep the rounds you have left. The round you started in always counts."
+          onClick={() => onStop(runningId)}>stop</button>
+      ) : (
+        <button className="btn btn-secondary" style={{ fontSize: 11 }} disabled={left <= 0}
+          title={left <= 0 ? 'Nothing left today — Rest restores it' : `${spellName}, ${lasts}`} onClick={onUse}>use</button>
+      )}
+      <span className="text-muted" style={{ fontSize: 11.5 }}>{runningId ? `${spellName.toLowerCase()} is on` : `${action} action`}</span>
+    </div>
+  );
+}
+
+/** The controls for a scabbard of vigor: the weapon being drawn, the bonus to give it, and the
+ *  button that spends the use. A bonus the weapon's own enhancement already matches is offered but
+ *  disabled, since using it would waste the day's use. */
+function WornWeaponUse({ activation, used, onUse, onSet }: {
+  activation: WornWeaponPower;
   used: number;
   onUse: (weaponId: string, bonus: number) => void;
   onSet: (used: number) => void;

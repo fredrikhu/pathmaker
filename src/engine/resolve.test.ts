@@ -3294,6 +3294,30 @@ describe('worn magic items', () => {
     expect(r.sheet.stats['ability:dex'].total).toBe(16);
   });
 
+  it('the all-three belt and headband raise exactly their three abilities', () => {
+    const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+    const before = resolve(worn([])).sheet;
+    const raised = (id: string) => {
+      const after = resolve(worn([id])).sheet;
+      return ABILITIES.map((a) => after.stats[`ability:${a}`].total - before.stats[`ability:${a}`].total);
+    };
+    expect(raised('belt-perfection-4')).toEqual([4, 4, 4, 0, 0, 0]);
+    expect(raised('headband-superiority-6')).toEqual([0, 0, 0, 6, 6, 6]);
+    expect(raised('headband-prowess-int-wis-2')).toEqual([0, 0, 0, 2, 2, 0]);
+    expect(raised('headband-prowess-int-cha-2')).toEqual([0, 0, 0, 2, 0, 2]);
+    expect(raised('headband-prowess-wis-cha-2')).toEqual([0, 0, 0, 0, 2, 2]);
+    expect(resolve(worn(['belt-perfection-2'])).sheet.worn[0].name).toBe('Belt of physical perfection +2');
+  });
+
+  it('a luckstone adds +1 luck to saves, skills and initiative, which is a Dexterity check', () => {
+    const before = resolve(worn([])).sheet.stats;
+    const after = resolve(worn(['stone-of-good-luck'])).sheet.stats;
+    for (const id of ['save:fort', 'save:ref', 'save:will', 'skill:stealth', 'skill:perception', 'init'])
+      expect(after[id].total - before[id].total, id).toBe(1);
+    for (const id of ['attack:melee', 'ac', 'cmb', 'cmd'])
+      expect(after[id].total, id).toBe(before[id].total);
+  });
+
   it('cloak of resistance adds to every save', () => {
     const d = worn(['cloak-resistance-3']);
     for (const s of ['save:fort', 'save:ref', 'save:will']) {
@@ -3338,13 +3362,13 @@ describe('worn magic items', () => {
   });
 
   it('carries each worn item’s slot and description, including the ones that change no number', () => {
-    // The sheets and the play mat list these items and print what they do. For boots of speed
+    // The sheets and the play mat list these items and print what they do. For goggles of night
     // the description IS the item — nothing it does reaches a stat — so dropping it would leave
     // 12,000 gp on the sheet with nothing to show for it.
-    const r = resolve(worn(['boots-of-speed', 'cloak-resistance-3']));
+    const r = resolve(worn(['goggles-of-night', 'cloak-resistance-3']));
     expect(r.sheet.worn).toEqual([
-      { id: 'boots-of-speed', name: 'Boots of speed', slot: 'feet', cost: 12_000, active: true,
-        desc: 'Free action: act as though hasted for up to 10 rounds per day; the rounds need not be consecutive.' },
+      { id: 'goggles-of-night', name: 'Goggles of night', slot: 'eyes', cost: 12_000, active: true,
+        desc: 'Grants the wearer 60-foot darkvision.' },
       { id: 'cloak-resistance-3', name: 'Cloak of resistance +3', slot: 'shoulders', cost: 9_000, active: true,
         desc: '+3 resistance bonus on all saving throws.' },
     ]);

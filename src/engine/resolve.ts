@@ -760,9 +760,19 @@ function collectEffects(dec: Decisions, doc: CharacterDoc, level: number): Effec
   }
   // Running buffs — a cast spell is a timer carrying its resolved effects, so it flows through the
   // same typed-stacking pipeline as everything else and stops applying the moment the timer expires.
+  // One spell running twice (boots of speed and an ally's haste) counts once, the stronger casting of
+  // each bonus. Typed bonuses would settle that by themselves, but haste's +1 to attack has no type
+  // and its AC bonus is dodge, and both of those stack: "Multiple haste effects don't stack."
+  const fromSpells = new Map<string, Effect>();
   for (const t of doc.play?.timers ?? []) {
-    if (t.effects) effects.push(...t.effects);
+    for (const e of t.effects ?? []) {
+      if (!t.spellId) { effects.push(e); continue; }
+      const key = [t.spellId, e.target, e.type, e.condition ?? ''].join('|');
+      const other = fromSpells.get(key);
+      if (!other || Math.abs(e.value) > Math.abs(other.value)) fromSpells.set(key, e);
+    }
   }
+  effects.push(...fromSpells.values());
   return effects;
 }
 
@@ -787,9 +797,10 @@ function wornItemsWithStatus(doc: CharacterDoc): { item: C.WondrousItemDef; acti
   });
 }
 
-/** The worn items as the sheet shows them. An item with a daily power also carries what it can be
- *  used on: the weapons with a melee line, since a scabbard holds a weapon you draw to fight with,
- *  not a bow. Which of those a scabbard really fits (a quarterstaff?) is the table's call. */
+/** The worn items as the sheet shows them. An item with a daily power also carries what the play mat
+ *  needs to use it. A scabbard's weapons are the ones with a melee line, since it holds a weapon you
+ *  draw to fight with, not a bow. Which of those it really fits (a quarterstaff?) is the table's
+ *  call. */
 function wornBlock(doc: CharacterDoc, weaponLines: AttackLine[]): Sheet['worn'] {
   const copies = new Map<string, number>();
   return wornItemsWithStatus(doc).map(({ item, active }) => {
@@ -799,6 +810,13 @@ function wornBlock(doc: CharacterDoc, weaponLines: AttackLine[]): Sheet['worn'] 
     // Counted per copy of the same item, so adding or removing a cloak never moves a spent use.
     const copy = copies.get(item.id) ?? 0;
     copies.set(item.id, copy + 1);
+    const poolId = `worn:${item.id}:${copy}`;
+    if (power.kind === 'spell') {
+      const runningId = doc.play?.timers?.find((t) => t.drawsOn?.poolId === poolId)?.id;
+      return { ...base, activation: {
+        ...power, poolId, spellName: C.spellById.get(power.spellId)?.name ?? power.spellId, ...(runningId ? { runningId } : {}),
+      } };
+    }
     const weapons = weaponLines
       .filter((a) => a.kind === 'melee' && !a.mode && a.slot !== 'unarmed')
       .map((a) => ({
@@ -806,7 +824,7 @@ function wornBlock(doc: CharacterDoc, weaponLines: AttackLine[]): Sheet['worn'] 
         name: `${a.qualityLabel ? `${a.qualityLabel} ` : ''}${a.name}`,
         choices: power.weaponEnhancement.map((c) => ({ ...c, gains: c.bonus > (a.ownEnhancement ?? 0) })),
       }));
-    return { ...base, activation: { poolId: `worn:${item.id}:${copy}`, perDay: power.perDay, weapons } };
+    return { ...base, activation: { kind: 'weapon', poolId, perDay: power.perDay, weapons } };
   });
 }
 

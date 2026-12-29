@@ -165,6 +165,9 @@ export interface Timer {
    *  the weapon's own enhancement or masterwork bonus: the higher applies, they never add.
    *  `source` names it in the weapon's breakdown ("Magic Weapon"); the timer's label when absent. */
   weaponEnhancement?: { weaponId: string; bonus: number; source?: string };
+  /** A daily allowance of rounds this effect spends as it runs (boots of speed): one from the pool
+   *  for each round that ends. `spent` is how many it has used since it was switched on. */
+  drawsOn?: { poolId: string; spent: number };
 }
 
 /** One companion creature's play state: its hit points, and the conditions on it. */
@@ -477,13 +480,21 @@ export interface AttackLine {
   notes: string[];
 }
 
-/** A worn item's daily power, ready to use: which weapons it can lend its bonus to, and what each
- *  could be given. Spending it is `activateWornItem` in `worn-items.ts`. */
-export interface WornActivation {
+/** A worn item's daily power, ready to use from the play mat. */
+export type WornActivation = WornWeaponPower | WornSpellPower;
+
+interface WornPowerBase {
   /** The key its uses are tracked under in `play.usedPools`, so Rest restores them. One per item
    *  worn, so two scabbards each have their own. */
   poolId: string;
+  /** Uses a day, or rounds a day for a power that is switched on and off. */
   perDay: number;
+}
+
+/** A bonus lent to a weapon (scabbard of vigor): which weapons it can go on, and what each could be
+ *  given. Using it is `activateWornItem` in `worn-items.ts`. */
+export interface WornWeaponPower extends WornPowerBase {
+  kind: 'weapon';
   /** The melee weapons the character has, in-hand ones first. */
   weapons: {
     id: string;
@@ -492,6 +503,19 @@ export interface WornActivation {
      *  would spend the day's use on nothing. */
     choices: { bonus: number; rounds: number; gains: boolean }[];
   }[];
+}
+
+/** A spell the item puts on its wearer (boots of speed, bracers of falcon's aim). Using it is
+ *  `startWornSpell` in `worn-items.ts`. */
+export interface WornSpellPower extends WornPowerBase {
+  kind: 'spell';
+  spellId: string;
+  spellName: string;
+  casterLevel: number;
+  action: 'free' | 'standard';
+  duration: { unit: 'uses'; rounds: number } | { unit: 'rounds' };
+  /** The timer it is running on right now, for a power that can be switched off again. */
+  runningId?: string;
 }
 
 /** One natural-attack line on a companion, already carrying the size and primary/secondary math. */

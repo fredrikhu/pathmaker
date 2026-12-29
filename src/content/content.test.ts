@@ -3645,6 +3645,10 @@ describe('magic item pricing, verified against the published tables', () => {
       // 10,000 / 40,000 / 90,000.
       ['belt-might-str-dex', [2, 4, 6], 2_500], ['belt-might-str-con', [2, 4, 6], 2_500],
       ['belt-might-dex-con', [2, 4, 6], 2_500],
+      ['headband-prowess-int-wis', [2, 4, 6], 2_500], ['headband-prowess-int-cha', [2, 4, 6], 2_500],
+      ['headband-prowess-wis-cha', [2, 4, 6], 2_500],
+      // All three abilities at once: 16,000 / 64,000 / 144,000.
+      ['belt-perfection', [2, 4, 6], 4_000], ['headband-superiority', [2, 4, 6], 4_000],
       ['cloak-resistance', [1, 2, 3, 4, 5], 1_000],
       ['ring-protection', [1, 2, 3, 4, 5], 2_000],
       ['amulet-natural-armor', [1, 2, 3, 4, 5], 2_000],
@@ -3654,7 +3658,7 @@ describe('magic item pricing, verified against the published tables', () => {
       'boots-elvenkind': 2_500, 'cloak-elvenkind': 2_500, 'eyes-of-the-eagle': 2_500,
       'gloves-swimming-climbing': 6_250, 'vest-of-escape': 5_200, 'circlet-of-persuasion': 4_500,
       'boots-striding-springing': 5_500, 'boots-of-speed': 12_000, 'goggles-of-night': 12_000,
-      'scabbard-of-vigor': 1_800,
+      'scabbard-of-vigor': 1_800, 'bracers-falcons-aim': 4_000, 'stone-of-good-luck': 20_000,
     };
     const bad: string[] = [];
     const seen = new Set<string>();

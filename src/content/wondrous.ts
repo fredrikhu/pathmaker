@@ -36,11 +36,22 @@ export interface WondrousItemDef {
   tiered: boolean;
   desc: string;
   effects: Effect[];
-  /** A power the wearer calls on at the table rather than wears all day: `perDay` times, it lends
-   *  the weapon it holds an enhancement bonus, and the bigger the bonus the shorter it lasts. The
-   *  choice of weapon and bonus is made at the time, so it is play state, never a build decision. */
-  activation?: { perDay: number; weaponEnhancement: { bonus: number; rounds: number }[] };
+  /** A power the wearer calls on at the table rather than wears all day. Using it is play state,
+   *  never a build decision, so nothing here reaches the sheet until the play mat starts it. */
+  activation?: WornPowerDef;
 }
+
+export type WornPowerDef =
+  /** Lends the weapon it holds an enhancement bonus; the bigger the bonus, the shorter it lasts. */
+  | { kind: 'weapon'; perDay: number; weaponEnhancement: { bonus: number; rounds: number }[] }
+  /** Acts as a spell on the wearer, at the item's caster level. `uses` lasts `rounds` each time;
+   *  `rounds` is a daily allowance of rounds, switched on and off as the wearer likes. */
+  | {
+      kind: 'spell'; spellId: string; casterLevel: number; perDay: number;
+      /** What it costs to switch on. A command word is a standard action. */
+      action: 'free' | 'standard';
+      duration: { unit: 'uses'; rounds: number } | { unit: 'rounds' };
+    };
 
 /** Ability-boosting items: enhancement bonus, +2/+4/+6, priced bonus² × 1,000. */
 function abilityItems(idBase: string, name: string, slot: BodySlot, ability: Ability, abilityName: string): WondrousItemDef[] {
@@ -56,15 +67,17 @@ function abilityItems(idBase: string, name: string, slot: BodySlot, ability: Abi
   }));
 }
 
-/** Belt of physical might: an enhancement bonus to TWO physical abilities, +2/+4/+6, priced
- *  bonus² × 2,500. "These bonuses are chosen when the belt is created and cannot be changed", so
- *  each pair is its own item rather than a choice made at the table. */
-function abilityPairItems(
+/** One item boosting several abilities, +2/+4/+6: two of the physical or mental three (belt of
+ *  physical might, headband of mental prowess, bonus² × 2,500) or all three (belt of physical
+ *  perfection, headband of mental superiority, bonus² × 4,000). For the pairs, "these bonuses are
+ *  chosen when the belt is created and cannot be changed", so each pair is its own item, told apart
+ *  by `short`, rather than a choice made at the table. */
+function multiAbilityItems(
   idBase: string, name: string, slot: BodySlot, per: number,
-  pair: [Ability, Ability], short: string, long: string,
+  abilities: Ability[], long: string, short?: string,
 ): WondrousItemDef[] {
   return [2, 4, 6].map((b) => {
-    const full = `${name} +${b} (${short})`;
+    const full = `${name} +${b}${short ? ` (${short})` : ''}`;
     return {
       id: `${idBase}-${b}`,
       name: full,
@@ -72,8 +85,8 @@ function abilityPairItems(
       cost: b * b * per,
       bonus: b,
       tiered: true,
-      desc: `+${b} enhancement bonus to ${long}.`,
-      effects: pair.map((ability) => ({
+      desc: `+${b} enhancement bonus to ${long}.${abilities.includes('int') ? ' The skill ranks it grants, as a headband of vast intelligence, are not added to the sheet.' : ''}`,
+      effects: abilities.map((ability) => ({
         target: `ability:${ability}`, type: 'enhancement' as const, value: b, note: full,
       })),
     };
@@ -121,11 +134,17 @@ export const WONDROUS_ITEMS: WondrousItemDef[] = [
   ...abilityItems('headband-intelligence', 'Headband of vast intelligence', 'headband', 'int', 'Intelligence'),
   ...abilityItems('headband-wisdom', 'Headband of inspired wisdom', 'headband', 'wis', 'Wisdom'),
   ...abilityItems('headband-charisma', 'Headband of alluring charisma', 'headband', 'cha', 'Charisma'),
-  // ---- Two abilities at once (belt of physical might), 10,000 / 40,000 / 90,000 ----
-  // Priced bonus² × 2,500 rather than the single-ability 1,000: one belt slot doing two belts' work.
-  ...abilityPairItems('belt-might-str-dex', 'Belt of physical might', 'belt', 2_500, ['str', 'dex'], 'Str & Dex', 'Strength and Dexterity'),
-  ...abilityPairItems('belt-might-str-con', 'Belt of physical might', 'belt', 2_500, ['str', 'con'], 'Str & Con', 'Strength and Constitution'),
-  ...abilityPairItems('belt-might-dex-con', 'Belt of physical might', 'belt', 2_500, ['dex', 'con'], 'Dex & Con', 'Dexterity and Constitution'),
+  // ---- Two abilities at once, 10,000 / 40,000 / 90,000 ----
+  // Priced bonus² × 2,500 rather than the single-ability 1,000: one slot doing two items' work.
+  ...multiAbilityItems('belt-might-str-dex', 'Belt of physical might', 'belt', 2_500, ['str', 'dex'], 'Strength and Dexterity', 'Str & Dex'),
+  ...multiAbilityItems('belt-might-str-con', 'Belt of physical might', 'belt', 2_500, ['str', 'con'], 'Strength and Constitution', 'Str & Con'),
+  ...multiAbilityItems('belt-might-dex-con', 'Belt of physical might', 'belt', 2_500, ['dex', 'con'], 'Dexterity and Constitution', 'Dex & Con'),
+  ...multiAbilityItems('headband-prowess-int-wis', 'Headband of mental prowess', 'headband', 2_500, ['int', 'wis'], 'Intelligence and Wisdom', 'Int & Wis'),
+  ...multiAbilityItems('headband-prowess-int-cha', 'Headband of mental prowess', 'headband', 2_500, ['int', 'cha'], 'Intelligence and Charisma', 'Int & Cha'),
+  ...multiAbilityItems('headband-prowess-wis-cha', 'Headband of mental prowess', 'headband', 2_500, ['wis', 'cha'], 'Wisdom and Charisma', 'Wis & Cha'),
+  // ---- All three at once, 16,000 / 64,000 / 144,000 ----
+  ...multiAbilityItems('belt-perfection', 'Belt of physical perfection', 'belt', 4_000, ['str', 'dex', 'con'], 'Strength, Dexterity and Constitution'),
+  ...multiAbilityItems('headband-superiority', 'Headband of mental superiority', 'headband', 4_000, ['int', 'wis', 'cha'], 'Intelligence, Wisdom and Charisma'),
   // ---- Defensive trio ----
   ...tieredItems('cloak-resistance', 'Cloak of resistance', 'shoulders', 1_000,
     (b) => ({ target: 'save:all', type: 'resistance', value: b, note: `Cloak of resistance +${b}` }),
@@ -181,18 +200,22 @@ export const WONDROUS_ITEMS: WondrousItemDef[] = [
       { target: 'skill:acrobatics', type: 'competence', value: 5, note: 'Boots of striding and springing', condition: 'to jump' },
     ],
   },
+  // ---- Luckstone: "saving throws, ability checks, and skill checks" ----
+  // Initiative is on the list because "an initiative check is a Dexterity check". The other ability
+  // checks (breaking down a door) have no number on the sheet.
+  {
+    id: 'stone-of-good-luck',
+    name: 'Stone of good luck (luckstone)',
+    slot: 'slotless',
+    cost: 20_000,
+    bonus: 1,
+    tiered: false,
+    desc: '+1 luck bonus on saving throws, skill checks and ability checks, initiative included.',
+    effects: ['save:all', 'skill:all', 'init'].map((target) => (
+      { target, type: 'luck' as const, value: 1, note: 'Luckstone' })),
+  },
   // ---- Items whose effect the engine does not model as a number; carried for the description
   // and the gold they cost, with no bonus claimed anywhere. ----
-  {
-    id: 'boots-of-speed',
-    name: 'Boots of speed',
-    slot: 'feet',
-    cost: 12_000,
-    bonus: 0,
-    tiered: false,
-    desc: 'Free action: act as though hasted for up to 10 rounds per day; the rounds need not be consecutive.',
-    effects: [],
-  },
   {
     id: 'goggles-of-night',
     name: 'Goggles of night',
@@ -204,8 +227,30 @@ export const WONDROUS_ITEMS: WondrousItemDef[] = [
     effects: [],
   },
   // ---- Items with a power used at the table ----
-  // The bonus lasts a few rounds and only on the weapon in the scabbard, so it is not a standing
-  // effect: the play mat's use button starts it, and it reaches that weapon's line while it runs.
+  // None of these is a standing effect: the play mat's use button starts it, and it reaches the
+  // sheet only while it runs.
+  {
+    id: 'boots-of-speed',
+    name: 'Boots of speed',
+    slot: 'feet',
+    cost: 12_000,
+    bonus: 0,
+    tiered: false,
+    desc: 'Free action: act as though hasted for up to 10 rounds per day; the rounds need not be consecutive.',
+    effects: [],
+    activation: { kind: 'spell', spellId: 'haste', casterLevel: 10, action: 'free', perDay: 10, duration: { unit: 'rounds' } },
+  },
+  {
+    id: 'bracers-falcons-aim',
+    name: 'Bracers of falcon’s aim',
+    slot: 'wrists',
+    cost: 4_000,
+    bonus: 0,
+    tiered: false,
+    desc: 'Once per day on command, aspect of the falcon for 1 minute: +1 competence bonus on ranged attacks, +3 on Perception checks, and your bows and crossbows threaten on 19–20 for ×3. They must have been worn for 24 hours first.',
+    effects: [],
+    activation: { kind: 'spell', spellId: 'aspect-of-the-falcon', casterLevel: 3, action: 'standard', perDay: 1, duration: { unit: 'uses', rounds: 10 } },
+  },
   {
     id: 'scabbard-of-vigor',
     name: 'Scabbard of vigor',
@@ -216,6 +261,7 @@ export const WONDROUS_ITEMS: WondrousItemDef[] = [
     desc: 'Once per day, as part of drawing the weapon it holds: that weapon gains an enhancement bonus on attack and damage rolls, your choice of +4 for 1 round, +3 for 3 rounds, +2 for 5 rounds or +1 for 10 rounds. Does not stack with the weapon’s own enhancement bonus; the higher applies.',
     effects: [],
     activation: {
+      kind: 'weapon',
       perDay: 1,
       weaponEnhancement: [
         { bonus: 4, rounds: 1 }, { bonus: 3, rounds: 3 }, { bonus: 2, rounds: 5 }, { bonus: 1, rounds: 10 },

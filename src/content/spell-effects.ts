@@ -150,7 +150,8 @@ export const SPELL_BUFFS: Record<string, SpellBuffDef> = {
         ...attack(1, 'untyped', 'Haste'),
         { target: 'ac', type: 'dodge', value: 1, note: 'Haste' },
         { target: 'save:ref', type: 'dodge', value: 1, note: 'Haste' },
-        { target: 'speed', type: 'untyped', value: 30, note: 'Haste' },
+        // "This increase counts as an enhancement bonus", so it does not add to longstrider's.
+        { target: 'speed', type: 'enhancement', value: 30, note: 'Haste' },
       ],
     }),
   },
