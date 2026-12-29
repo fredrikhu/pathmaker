@@ -2,8 +2,54 @@
 // know how a spell scales — it asks for a timer and renders what comes back.
 
 import type { SpellDef } from '../content/model';
-import type { Ability, IndependentAttacker, Timer } from './types';
+import { normalizePlayState, type Ability, type AttackLine, type IndependentAttacker, type PlayState, type Timer } from './types';
 import { iterativeBonuses } from './resolve';
+
+/** What a buff asks for when it is cast: resist energy's energy type, magic weapon's weapon. */
+export interface CastChoice {
+  label: string;
+  /** `noGain` marks a weapon whose own enhancement bonus is already as high as the spell's. */
+  options: { id: string; name: string; noGain?: boolean }[];
+}
+
+/** The character's weapons an enhancement bonus could be put on, in-hand ones first. One entry per
+ *  weapon: its thrown and flurry lines are the same weapon used another way. */
+export function weaponChoices(bonus: number, attacks: AttackLine[]): CastChoice['options'] {
+  return attacks.flatMap((a) => (a.ownEnhancement === undefined || a.mode ? [] : [{
+    id: a.id,
+    name: `${a.qualityLabel ? `${a.qualityLabel} ` : ''}${a.name}`,
+    ...(bonus <= a.ownEnhancement ? { noGain: true } : {}),
+  }]));
+}
+
+/** The choice a spell needs before it can start running, or null for one that needs none. Takes the
+ *  caster level because greater magic weapon's bonus, and so which weapons it would improve, depends
+ *  on it. */
+export function castChoice(spell: SpellDef, casterLevel: number, attacks: AttackLine[]): CastChoice | null {
+  if (!spell.buff) return null;
+  if (spell.buff.param) return spell.buff.param;
+  const bonus = spell.buff.at(Math.max(1, Math.floor(casterLevel))).weaponEnhancement;
+  return bonus === undefined ? null : { label: 'Weapon', options: weaponChoices(bonus, attacks) };
+}
+
+/** The pick for a route that casts without asking (the prepared list's cast button): the first one
+ *  that does something. Undefined when no weapon of yours would gain, as when the spell was for
+ *  someone else's. */
+export function defaultCastChoice(choice: CastChoice | null): string | undefined {
+  return choice?.options.find((o) => !o.noGain)?.id;
+}
+
+/** Say that a running weapon spell was cast on a different weapon, for when the default was the
+ *  wrong one. The time already run stands. Only for spells: a scabbard's bonus is on the weapon that
+ *  was drawn from it. */
+export function moveWeaponBuff(play: PlayState | undefined, timerId: string, weaponId: string): PlayState {
+  const p = normalizePlayState(play);
+  return {
+    ...p,
+    timers: p.timers.map((t) => (t.id === timerId && t.spellId && t.weaponEnhancement
+      ? { ...t, weaponEnhancement: { ...t.weaponEnhancement, weaponId } } : t)),
+  };
+}
 
 /** Build the running-effect timer a buff spell starts, resolved at the caster level it was cast at.
  *  Returns null for a spell with no engine-computable effect, which is most of them.
@@ -11,6 +57,9 @@ import { iterativeBonuses } from './resolve';
  *  The caster level is a parameter rather than something this reads off the character precisely so
  *  a spell an ally cast on you resolves at *their* caster level; `castBy` then names them in the
  *  label, since a chip reading "Bless (CL 5)" on a fighter's sheet would otherwise be a puzzle.
+ *
+ *  `param` is the cast-time choice. A spell on a weapon takes the weapon's id, and with no weapon, or
+ *  no bonus to give it, there is nothing to run and the result is null.
  *
  *  `metaIds` is the metamagic the cast was made with. Only Extend Spell changes a running effect —
  *  it doubles the duration — but it has to be passed in: the play sheet tracks metamagic per
@@ -24,7 +73,8 @@ export function spellBuffTimer(spell: SpellDef, casterLevel: number, id: string,
   // so the label and the effect it drives always agree on what was cast.
   const opts = spell.buff.param?.options;
   const chosen = opts ? (opts.find((o) => o.id === param) ?? opts[0]) : undefined;
-  const { effects, rounds, dr, resistances, absorb } = spell.buff.at(cl, chosen?.id);
+  const { effects, rounds, dr, resistances, absorb, weaponEnhancement } = spell.buff.at(cl, chosen?.id);
+  if (weaponEnhancement !== undefined && (!param || weaponEnhancement <= 0)) return null;
   // "The spell's duration is doubled." A duration of 1 round or longer is all this engine models,
   // so there is no instantaneous case to exclude.
   const extended = metaIds.includes('extend-spell');
@@ -35,6 +85,7 @@ export function spellBuffTimer(spell: SpellDef, casterLevel: number, id: string,
     ...(dr?.length ? { dr } : {}),
     ...(resistances?.length ? { resistances } : {}),
     ...(absorb ? { absorb: { type: absorb.type, remaining: absorb.amount } } : {}),
+    ...(weaponEnhancement && param ? { weaponEnhancement: { weaponId: param, bonus: weaponEnhancement, source: spell.name } } : {}),
   };
 }
 

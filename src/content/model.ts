@@ -667,6 +667,10 @@ export interface SpellBuffDef {
     resistances?: EnergyResistance[];
     /** A depleting absorption pool (protection from energy): soaks `amount` points of `type`. */
     absorb?: { type: EnergyType; amount: number };
+    /** An enhancement bonus on one weapon's attack and damage rolls (magic weapon). Which weapon is
+     *  a cast-time choice, but from what the character owns, so it is not a fixed `param` list:
+     *  `castChoice` in `engine/buffs.ts` offers it. */
+    weaponEnhancement?: number;
   };
   /** How the spell scales, in words, for the play sheet's cast button. */
   scaling: string;

@@ -791,7 +791,6 @@ function wornItemsWithStatus(doc: CharacterDoc): { item: C.WondrousItemDef; acti
  *  used on: the weapons with a melee line, since a scabbard holds a weapon you draw to fight with,
  *  not a bow. Which of those a scabbard really fits (a quarterstaff?) is the table's call. */
 function wornBlock(doc: CharacterDoc, weaponLines: AttackLine[]): Sheet['worn'] {
-  const quality = itemQuality(doc);
   const copies = new Map<string, number>();
   return wornItemsWithStatus(doc).map(({ item, active }) => {
     const base = { id: item.id, name: item.name, slot: item.slot, cost: item.cost, desc: item.desc, active };
@@ -802,15 +801,11 @@ function wornBlock(doc: CharacterDoc, weaponLines: AttackLine[]): Sheet['worn'] 
     copies.set(item.id, copy + 1);
     const weapons = weaponLines
       .filter((a) => a.kind === 'melee' && !a.mode && a.slot !== 'unarmed')
-      .map((a) => {
-        // Damage is the figure to beat: masterwork adds only to attack, so any bonus improves it.
-        const own = weaponQualityBonus(quality[a.id]).damage;
-        return {
-          id: a.id,
-          name: `${a.qualityLabel ? `${a.qualityLabel} ` : ''}${a.name}`,
-          choices: power.weaponEnhancement.map((c) => ({ ...c, gains: c.bonus > own })),
-        };
-      });
+      .map((a) => ({
+        id: a.id,
+        name: `${a.qualityLabel ? `${a.qualityLabel} ` : ''}${a.name}`,
+        choices: power.weaponEnhancement.map((c) => ({ ...c, gains: c.bonus > (a.ownEnhancement ?? 0) })),
+      }));
     return { ...base, activation: { poolId: `worn:${item.id}:${copy}`, perDay: power.perDay, weapons } };
   });
 }
@@ -1952,6 +1947,9 @@ interface UnarmedStrike {
   weapon: C.WeaponDef;
   /** The die already sized for the character (the class tables print Small values of their own). */
   die: string;
+  /** A monk's or brawler's unarmed strike "is treated as both a manufactured weapon and a natural
+   *  weapon" for spells that improve either; anyone else's is a natural weapon only. */
+  countsAsWeapon: boolean;
   notes: string[];
 }
 
@@ -2048,7 +2046,7 @@ function unarmedStrike(classes: ClassEntry[], featIds: Set<string>, featParams: 
     notes.push('Without Improved Unarmed Strike: nonlethal damage (−4 to hit to deal lethal), and striking provokes an attack of opportunity.');
   }
   if (flurry.note) notes.push(flurry.note);
-  return { weapon, die, notes };
+  return { weapon, die, countsAsWeapon: Boolean(best), notes };
 }
 
 function weaponAttacks(doc: CharacterDoc, stats: Record<string, Stat>, bab: number, strMod: number, dexMod: number, size: 'small' | 'medium', finesse: FinesseGrant, featBonuses: Map<string, WeaponFeatBonus>, quality: Record<string, ItemQuality>, featIds: Set<string>, prof: ProficiencyCtx, unarmed: UnarmedStrike | null = null, flurry?: Flurry): AttackLine[] {
@@ -2083,11 +2081,11 @@ function weaponAttacks(doc: CharacterDoc, stats: Record<string, Stat>, bab: numb
     // Masterwork / magic enhancement on this specific weapon.
     const q = quality[w.id];
     const qb = weaponQualityBonus(q);
-    // An enhancement bonus a running effect has lent this weapon (scabbard of vigor). It is the same
+    // An enhancement bonus a running effect has lent this weapon (magic weapon, scabbard of vigor). It is the same
     // bonus type as the weapon's own enhancement and as masterwork, so the higher applies, judged
     // for attack and damage apart: on a masterwork sword a +1 improves only the damage.
     const lent = (doc.play?.timers ?? [])
-      .flatMap((t) => (t.weaponEnhancement?.weaponId === w.id ? [{ label: t.label, bonus: t.weaponEnhancement.bonus }] : []))
+      .flatMap((t) => (t.weaponEnhancement?.weaponId === w.id ? [{ label: t.weaponEnhancement.source ?? t.label, bonus: t.weaponEnhancement.bonus }] : []))
       .reduce<{ label: string; bonus: number } | null>((best, l) => (!best || l.bonus > best.bonus ? l : best), null);
     const lentAttack = lent && lent.bonus > qb.attack ? lent : null;
     const lentDamage = lent && lent.bonus > qb.damage ? lent : null;
@@ -2235,6 +2233,7 @@ function weaponAttacks(doc: CharacterDoc, stats: Record<string, Stat>, bab: numb
       dmgType: w.dmgType, range: w.range,
       ...(qb.label ? { qualityLabel: qb.label } : {}),
       ...(props.length ? { properties: props.map((p) => p.name) } : {}),
+      ...(own && !own.countsAsWeapon ? {} : { ownEnhancement: qb.damage }),
       ...(lentAttack || lentDamage ? { lentEnhancement: `+${lent!.bonus} ${lent!.label.toLowerCase()}` } : {}),
       notes,
     };

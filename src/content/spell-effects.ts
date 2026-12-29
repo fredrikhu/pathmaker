@@ -39,6 +39,18 @@ const abilityBuff = (ability: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha', not
 });
 
 export const SPELL_BUFFS: Record<string, SpellBuffDef> = {
+  // The bonus belongs to one weapon and does not stack with its own enhancement or masterwork
+  // bonus, so it is not an entry in `effects`; the attack lines settle which one applies.
+  'magic-weapon': {
+    scaling: '+1 enhancement on one weapon, for 1 minute per caster level',
+    at: (cl) => ({ rounds: cl * MINUTE, effects: [], weaponEnhancement: 1 }),
+  },
+  // No minimum in the text, so below caster level 4 there is no bonus at all.
+  'greater-magic-weapon': {
+    scaling: '+1 enhancement per four caster levels (max +5) on one weapon, for 1 hour per caster level',
+    caveat: 'Bypasses damage reduction as a magic weapon only, whatever the bonus. If it was cast on up to 50 arrows, bolts or bullets instead, pick the weapon that fires them; each loses the bonus once used.',
+    at: (cl) => ({ rounds: cl * HOUR, effects: [], weaponEnhancement: clamp(Math.floor(cl / 4), 0, 5) }),
+  },
   'divine-favor': {
     scaling: '+1 luck per three caster levels (min +1, max +3), for 1 minute',
     caveat: 'The luck bonus does not apply to spell damage.',

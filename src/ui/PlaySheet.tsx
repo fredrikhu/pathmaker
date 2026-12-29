@@ -10,10 +10,10 @@ import { consume, unconsume, spendCharges, restoreCharges, restock } from '../en
 import { rollAttack, rollCheck, rollDamage, rollSave, rollMissChance, threatRange, CONCEALMENT, type Concealment, type MetamagicDamageMods } from '../engine/dice';
 import { applyDamage, bypassOptions, ENERGY_TYPES } from '../engine/damage';
 import { vitals, takeLethal, takeNonlethal, heal as healHp } from '../engine/vitals';
-import { allyCastableBuffs, spellBuffTimer, spellDamageAt, spellAttackerTimer } from '../engine/buffs';
+import { allyCastableBuffs, castChoice, defaultCastChoice, moveWeaponBuff, spellBuffTimer, spellDamageAt, spellAttackerTimer, weaponChoices, type CastChoice } from '../engine/buffs';
 import { activateWornItem } from '../engine/worn-items';
 import { spendAction, resetActions, COMMON_ACTIONS, type ActionCost } from '../engine/actions';
-import { CONDITIONS, conditionById, SPELLS, spellById, spellLevelOn, classById, skillById, weaponById, METAMAGIC, effectiveSpellLevel, dcSpellLevel, type MetamagicDef } from '../content/index';
+import { CONDITIONS, conditionById, SPELLS, spellById, spellLevelOn, classById, skillById, METAMAGIC, effectiveSpellLevel, dcSpellLevel, type MetamagicDef } from '../content/index';
 import { useCharacter } from './useCharacter';
 import { useTip } from './Tooltip';
 import { spellCard, spellLevelLabel, spellStatLine } from './spellInfo';
@@ -390,8 +390,17 @@ export function PlaySheet({ id }: { id: string }) {
   const runningSpells = SPELLS.filter((s) => (s.buff || s.attacker) && casterLevelFor(s.id) !== null);
   const [buffPick, setBuffPick] = useState('');
   const [buffParam, setBuffParam] = useState('');
-  // The cast-time choice the picked spell requires (resist energy's energy type), if any.
-  const buffPickParam = buffPick ? spellById.get(buffPick)?.buff?.param : undefined;
+  // The cast-time choice the picked spell requires (resist energy's energy type, magic weapon's
+  // weapon), if any.
+  const choiceFor = (spellId: string, casterLevel: number): CastChoice | null => {
+    const sp = spellById.get(spellId);
+    return sp ? castChoice(sp, casterLevel, sheet.attacks) : null;
+  };
+  /** Whether the picked option is one that can be cast. A weapon can stop gaining after it was
+   *  picked, when the ally's caster level is lowered. */
+  const choiceMade = (choice: CastChoice | null, picked: string) =>
+    !choice || choice.options.some((o) => o.id === picked && !o.noGain);
+  const buffPickChoice = choiceFor(buffPick, casterLevelFor(buffPick) ?? 1);
 
   // ---- A buff someone else cast on you ----
   // The party cleric's Bless lands on your sheet, not theirs, and it resolves at *their* caster
@@ -404,7 +413,7 @@ export function PlaySheet({ id }: { id: string }) {
   const [allyParam, setAllyParam] = useState('');
   // Defaulted to your own level: a party member is usually near it, and it beats an empty box.
   const [allyCasterLevel, setAllyCasterLevel] = useState(doc.level);
-  const allyPickParam = allyPick ? spellById.get(allyPick)?.buff?.param : undefined;
+  const allyPickChoice = choiceFor(allyPick, allyCasterLevel);
 
   const casterAbilityMods = ABILITIES.reduce((m, ab) => {
     m[ab] = abilityMod(sheet.stats[`ability:${ab}`]?.total ?? 10);
@@ -419,7 +428,7 @@ export function PlaySheet({ id }: { id: string }) {
     if (!sp || !block) return;
     const id = `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
     const timer = sp.buff
-      ? spellBuffTimer(sp, block.casterLevel, id, param, undefined, metaIds)
+      ? spellBuffTimer(sp, block.casterLevel, id, param ?? defaultCastChoice(choiceFor(spellId, block.casterLevel)), undefined, metaIds)
       : spellAttackerTimer(sp, {
           casterLevel: block.casterLevel,
           bab: sheet.stats['bab']?.total ?? 0,
@@ -571,11 +580,26 @@ export function PlaySheet({ id }: { id: string }) {
                         {t.effects.map((e) => `${fmtMod(e.value)} ${e.target.replace('attack:', '').replace('damage:weapon', 'weapon damage').replace('save:all', 'saves').replace('skill:all', 'skills').replace('save:ref', 'Reflex')}${e.condition ? ` ${e.condition}` : ''}`).join(' · ')}
                       </span>
                     ) : null}
-                    {t.weaponEnhancement ? (
-                      <span className="text-muted" style={{ fontSize: 11 }}>
-                        {fmtMod(t.weaponEnhancement.bonus)} {(weaponById.get(t.weaponEnhancement.weaponId)?.name ?? 'weapon').toLowerCase()} attack and damage
-                      </span>
-                    ) : null}
+                    {t.weaponEnhancement && (() => {
+                      const { weaponId, bonus } = t.weaponEnhancement;
+                      const weapons = weaponChoices(bonus, sheet.attacks);
+                      // The prepared list casts without asking which weapon, so a spell's target can
+                      // be put right here. A scabbard's cannot: it is the weapon that was drawn.
+                      const canMove = !!t.spellId && weapons.length > 1 && weapons.some((w) => w.id === weaponId);
+                      return (
+                        <span className="text-muted" style={{ fontSize: 11 }}>
+                          {fmtMod(bonus)}{' '}
+                          {canMove ? (
+                            <select className="input" style={{ width: 'auto', maxWidth: '100%', fontSize: 11, padding: '2px 5px' }} aria-label={`Weapon ${t.label} is on`}
+                              title="The weapon this was cast on" value={weaponId}
+                              onChange={(e) => applyClock((p) => moveWeaponBuff(p, t.id, e.target.value))}>
+                              {weapons.map((w) => <option key={w.id} value={w.id} disabled={w.noGain && w.id !== weaponId}>{w.name}{w.noGain ? ' — no gain' : ''}</option>)}
+                            </select>
+                          ) : (sheet.attacks.find((a) => a.id === weaponId && !a.mode)?.name ?? 'weapon').toLowerCase()}
+                          {' '}attack and damage
+                        </span>
+                      );
+                    })()}
                     {atk ? (
                       <span className="text-muted num" style={{ fontSize: 11 }}>
                         {atkLabel ? `${atkLabel} · ` : ''}{atk.damage} {atk.dmgType}{atk.save ? ` · ${atk.save}` : ''}
@@ -631,15 +655,10 @@ export function PlaySheet({ id }: { id: string }) {
                 <option value="">— choose a spell —</option>
                 {runningSpells.map((s) => <option key={s.id} value={s.id}>{s.name} (CL {casterLevelFor(s.id)}) — {(s.buff ?? s.attacker)!.scaling}</option>)}
               </select>
-              {/* A spell with a cast-time choice (resist energy) shows its options before you cast. */}
-              {buffPickParam && (
-                <select className="input" style={{ width: 'auto', fontSize: 12, padding: '4px 7px' }} value={buffParam}
-                  onChange={(e) => setBuffParam(e.target.value)}>
-                  <option value="">{buffPickParam.label}…</option>
-                  {buffPickParam.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                </select>
-              )}
-              <button className="btn btn-secondary" style={{ fontSize: 12 }} disabled={!buffPick || (!!buffPickParam && !buffParam)}
+              {/* A spell with a cast-time choice (resist energy, magic weapon) shows its options before
+                  you cast. */}
+              {buffPickChoice && <CastChoiceSelect choice={buffPickChoice} value={buffParam} onChange={setBuffParam} />}
+              <button className="btn btn-secondary" style={{ fontSize: 12 }} disabled={!buffPick || !choiceMade(buffPickChoice, buffParam)}
                 onClick={() => { castRunning(buffPick, buffParam || undefined); setBuffPick(''); setBuffParam(''); }}>Cast</button>
               <span className="text-muted" style={{ fontSize: 11 }}>expending the slot is still up to you, below</span>
             </div>
@@ -659,14 +678,8 @@ export function PlaySheet({ id }: { id: string }) {
               <input className="input" style={{ width: 52, fontSize: 12, padding: '4px 7px', textAlign: 'center' }} type="number" min={1}
                 value={allyCasterLevel} onChange={(e) => setAllyCasterLevel(Math.max(1, Math.round(Number(e.target.value) || 1)))} />
             </label>
-            {allyPickParam && (
-              <select className="input" style={{ width: 'auto', fontSize: 12, padding: '4px 7px' }} value={allyParam}
-                onChange={(e) => setAllyParam(e.target.value)}>
-                <option value="">{allyPickParam.label}&hellip;</option>
-                {allyPickParam.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </select>
-            )}
-            <button className="btn btn-secondary" style={{ fontSize: 12 }} disabled={!allyPick || (!!allyPickParam && !allyParam)}
+            {allyPickChoice && <CastChoiceSelect choice={allyPickChoice} value={allyParam} onChange={setAllyParam} />}
+            <button className="btn btn-secondary" style={{ fontSize: 12 }} disabled={!allyPick || !choiceMade(allyPickChoice, allyParam)}
               onClick={() => { receiveBuff(allyPick, allyCasterLevel, allyParam || undefined); setAllyPick(''); setAllyParam(''); }}>Apply</button>
           </div>
           </>)}
@@ -1491,6 +1504,18 @@ function PoolTrack({ used, max, unit, onSet, onAdjust }: {
       <span className="num" style={{ fontSize: 14, fontWeight: 600, color: remaining <= 0 ? 'var(--warn-fg)' : undefined }}>{remaining}</span>
       <span className="text-muted" style={{ fontSize: 12 }}>/ {max} {unit}</span>
     </>
+  );
+}
+
+/** The cast-time choice a buff needs: which energy, which weapon. A weapon that would gain nothing is
+ *  listed but disabled, so it is clear why it is not on offer. */
+function CastChoiceSelect({ choice, value, onChange }: { choice: CastChoice; value: string; onChange: (id: string) => void }) {
+  return (
+    <select className="input" style={{ width: 'auto', maxWidth: '100%', fontSize: 12, padding: '4px 7px' }} aria-label={choice.label}
+      value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{choice.options.length ? `${choice.label}…` : 'no weapon to cast it on'}</option>
+      {choice.options.map((o) => <option key={o.id} value={o.id} disabled={o.noGain}>{o.name}{o.noGain ? ' — no gain' : ''}</option>)}
+    </select>
   );
 }
 

@@ -162,8 +162,9 @@ export interface Timer {
   absorb?: { type: EnergyType; remaining: number };
   /** An enhancement bonus lent to one weapon's attack and damage rolls while this runs (scabbard of
    *  vigor). Not in `effects` because it belongs to that weapon alone, and because it competes with
-   *  the weapon's own enhancement or masterwork bonus: the higher applies, they never add. */
-  weaponEnhancement?: { weaponId: string; bonus: number };
+   *  the weapon's own enhancement or masterwork bonus: the higher applies, they never add.
+   *  `source` names it in the weapon's breakdown ("Magic Weapon"); the timer's label when absent. */
+  weaponEnhancement?: { weaponId: string; bonus: number; source?: string };
 }
 
 /** One companion creature's play state: its hit points, and the conditions on it. */
@@ -468,6 +469,10 @@ export interface AttackLine {
   /** A running effect's enhancement bonus that is raising these numbers right now, e.g.
    *  "+4 scabbard of vigor". Absent when the weapon's own bonus is as high. */
   lentEnhancement?: string;
+  /** The weapon's own enhancement bonus to damage, 0 for an ordinary or masterwork one: what a lent
+   *  bonus has to beat. Present only on what counts as a weapon for a spell like magic weapon, so
+   *  not on natural attacks, nor on unarmed strikes other than a monk's or brawler's. */
+  ownEnhancement?: number;
   /** Rules caveats not folded into the numbers (thrown, two-handed Str, TWF penalties…). */
   notes: string[];
 }

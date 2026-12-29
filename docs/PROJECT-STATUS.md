@@ -6,10 +6,26 @@ phase roadmap. Written so context isn't lost across sessions/compaction. Compani
 
 ## ▶ Resume here (last session end)
 
-**Current state** — branch `main`, **1,370 tests** passing; run
+**Current state** — branch `main`, **1,387 tests** passing; run
 `npx tsc --noEmit && npx vitest run && npm run build` to confirm.
 
-**Latest — the scabbard of vigor's use button.** The scabbard (1,800 gp, slotless) has controls on the
+**Latest — magic weapon and greater magic weapon are calculated.** Both were description-only. They now
+run like any other buff, on one weapon: +1 for 1 minute per caster level, and +1 per four caster levels
+(max +5) for 1 hour per level. They use the scabbard's `Timer.weaponEnhancement`, so the higher of the
+spell, the scabbard and the weapon's own bonus applies.
+- **The weapon is chosen when casting,** in both the "Cast a spell" and "Buff an ally cast on you"
+  pickers. `castChoice` in `buffs.ts` now answers what a buff asks for, a fixed list (resist energy) or
+  the character's weapons, and marks the ones that would not gain.
+- **The cast buttons on prepared slots do not ask.** They take the first weapon that would gain, main
+  hand first, and start nothing if none would. The running effect has a weapon list to correct the
+  target (`moveWeaponBuff`); a scabbard's bonus cannot be moved, being on the weapon that was drawn.
+- **Unarmed strikes:** a monk's or brawler's counts as a weapon (checked on both class pages), nobody
+  else's does. `AttackLine.ownEnhancement` is present on exactly the lines that count.
+- *Left out:* *magic fang* and *greater magic fang* are still description-only. Greater magic weapon on
+  50 projectiles is cast by picking the weapon that fires them; the arrows are not counted. *Weapon of
+  Awe* still adds to every weapon, as its caveat says. Tests: `weapon-spells.test.ts`.
+
+**Prior — the scabbard of vigor's use button.** The scabbard (1,800 gp, slotless) has controls on the
 play mat's Worn magic items panel: pick the weapon being drawn and the bonus (+4 for 1 round, +3 for 3,
 +2 for 5, +1 for 10), and **use** spends the day's use and starts the timer (`activateWornItem` in
 `worn-items.ts`). While it runs the bonus is on every line of that weapon, thrown and flurry included,
@@ -24,8 +40,7 @@ and on no other weapon.
   ability's, so Rest restores them and two scabbards are tracked apart.
 - *Left out:* it does not spend an action, since the rules make it part of the draw (the Draw / sheathe
   button covers that). Every melee weapon is offered, because the rules do not say what fits a
-  scabbard. *Magic weapon* and *greater magic weapon* are still description-only; `weaponEnhancement`
-  is the field they would use. Tests: `worn-items.test.ts`.
+  scabbard. Tests: `worn-items.test.ts`.
 
 **Prior — warpriest blessings on the play mat.** A warpriest's chosen blessings now have their own
 panel on the play mat, after Resources. It shows each blessing's minor and major power, each with a
