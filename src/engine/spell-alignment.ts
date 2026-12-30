@@ -45,34 +45,34 @@ export function opposedSpell(
   return clash ? { alignment: clash.alignment, why: `${clash.alignment} spell, opposed to ${clash.to}` } : null;
 }
 
-/** What a caster can bring with a spell that takes its creature's alignment. */
-export interface SummonChoices {
+/** What a caster can do with a spell whose alignment is settled when it is cast. */
+export interface AlignmentAtCast {
   /** The limits that apply, in words: "No evil creatures: opposed to your alignment (NG)". Left out
    *  when nothing on the spell's lists is affected. */
   limits: string[];
-  /** The spell's lists, the highest first. `barred` is the short reason a creature cannot be brought. */
+  /** What a summon spell can bring, the highest list first. Empty for one with no lists. `barred` is the short reason a creature cannot be brought. */
   lists: { level: number; count: string; creatures: { name: string; yours?: true; barred?: string }[] }[];
   /** What the creatures marked as `yours` come with. Absent when there are none. */
   yours?: string;
 }
 
-/** The creatures a summon spell offers, with the ones its caster cannot bring marked. Null for a spell
- *  that does not take its alignment from a creature. `inBonusSlot` applies the limit an alignment
- *  domain puts on the spell it grants. */
-export function summonChoices(
+/** The limits an alignment puts on a spell that takes it from the creature it summons or from the
+ *  caster's choice, with the creatures its caster cannot bring marked. Null for any other spell.
+ *  `inBonusSlot` applies the limit an alignment domain puts on the spell it grants. */
+export function alignmentAtCast(
   spell: SpellDef,
   block: Pick<CastingBlock, 'opposedAlignments' | 'bonusSlot'>,
   alignment: Alignment | null,
   inBonusSlot = false,
-): SummonChoices | null {
-  if (!spell.summons) return null;
+): AlignmentAtCast | null {
+  if (!spell.summons && !spell.alignsWeapon) return null;
   const opposed = block.opposedAlignments ?? [];
   const only = inBonusSlot ? block.bonusSlot?.onlyAligned?.[spell.id] : undefined;
   const own = partsOf(alignment).map((a) => a.alignment);
-  // A spell with no lists can call anything, so every limit bears on it.
-  let limited = !spell.summons.length;
+  // A spell with no lists can call anything, or make a weapon anything, so every limit bears on it.
+  let limited = !spell.summons?.length;
 
-  const lists = spell.summons.map((group) => ({
+  const lists = (spell.summons ?? []).map((group) => ({
     ...group,
     creatures: group.creatures.map((c) => {
       const has = c.yours ? own : c.alignments ?? [];
@@ -84,11 +84,13 @@ export function summonChoices(
     }),
   }));
 
+  const no = (what: string) => (spell.alignsWeapon ? `Can’t make the weapon ${what}` : `No ${what} creatures`);
+  const just = (what: string) => (spell.alignsWeapon ? `Only to make the weapon ${what}` : `Only ${what} creatures`);
   const limits: string[] = [];
   if (limited)
     for (const to of new Set(opposed.map((o) => o.to)))
-      limits.push(`No ${opposed.filter((o) => o.to === to).map((o) => o.alignment).join(' or ')} creatures: opposed to ${to}`);
-  if (only) limits.push(`Only ${only.join(' or ')} creatures: your domain grants it as a ${only.join(' or ')} spell`);
+      limits.push(`${no(opposed.filter((o) => o.to === to).map((o) => o.alignment).join(' or '))}: opposed to ${to}`);
+  if (only) limits.push(`${just(only.join(' or '))}: your domain grants it as a ${only.join(' or ')} spell`);
 
   // "Summoned with the celestial template, if you are good, and the fiendish template, if you are evil.
   // If you are neutral, you may choose which template to apply."

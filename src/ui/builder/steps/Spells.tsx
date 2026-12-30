@@ -5,7 +5,7 @@ import { effectiveClass, readDecisions } from '../../../engine/resolve';
 import { TermSpan } from '../../Tooltip';
 import { revealSplitDetail, showSplitList, useSnapPanels } from '../bits';
 import { spellStatLine, spellLevelLabel } from '../../spellInfo';
-import { SummonList } from '../../SummonList';
+import { AlignmentAtCast } from '../../AlignmentAtCast';
 
 export function SpellsStep({ ch }: { ch: CharCtl }) {
   const { doc, setDecision, resolution } = ch;
@@ -210,7 +210,7 @@ export function SpellsStep({ ch }: { ch: CharCtl }) {
               <span className="text-muted">Save / SR</span><span>{view.save}</span>
             </div>
             <div style={{ fontSize: 13, lineHeight: 1.7, color: 'var(--color-neutral-300)' }}>{view.desc}</div>
-            {block && !whyNot.has(view.id) && <SummonList sp={view} block={block} alignment={readDecisions(doc).alignment} />}
+            {block && !whyNot.has(view.id) && <AlignmentAtCast sp={view} block={block} alignment={readDecisions(doc).alignment} />}
             {/* Take it without leaving the description — the whole reason to read it is to decide. */}
             {viewAuto ? (
               <div className="text-muted" style={{ fontSize: 11.5, marginTop: 12 }}>Already in your spellbook.</div>

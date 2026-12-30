@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { newCharacter, withDecision } from './character';
 import { resolve } from './resolve';
-import { opposedSpell, summonChoices } from './spell-alignment';
+import { opposedSpell, alignmentAtCast } from './spell-alignment';
 import type { Alignment, CharacterDoc } from './types';
 import { CLASSES, classById, deityById, SPELLS, spellById } from '../content/index';
 
@@ -118,7 +118,7 @@ describe('on the sheet', () => {
 // spell of that type." So the spell can be cast, but not to bring a creature of an opposed alignment.
 describe('summon spells', () => {
   const choices = (spell: string, d: CharacterDoc, inBonusSlot = false) =>
-    summonChoices(spellById.get(spell)!, resolve(d).sheet.casting[0], d.decisions['alignment'] as Alignment, inBonusSlot)!;
+    alignmentAtCast(spellById.get(spell)!, resolve(d).sheet.casting[0], d.decisions['alignment'] as Alignment, inBonusSlot)!;
   const barred = (spell: string, d: CharacterDoc, inBonusSlot = false) =>
     choices(spell, d, inBonusSlot).lists.flatMap((l) => l.creatures.filter((c) => c.barred).map((c) => c.name));
 
@@ -169,7 +169,7 @@ describe('summon spells', () => {
     for (const id of ['lesser-planar-ally', 'planar-ally', 'greater-planar-ally', 'gate'])
       expect(choices(id, d), id).toEqual({ limits: ['No evil creatures: opposed to your alignment (NG)'], lists: [] });
     expect(choices('planar-ally', hero('cleric', 'N', 'pharasma')).limits).toEqual([]);
-    expect(summonChoices(spellById.get('bless')!, resolve(d).sheet.casting[0], 'NG')).toBeNull();
+    expect(alignmentAtCast(spellById.get('bless')!, resolve(d).sheet.casting[0], 'NG')).toBeNull();
   });
 
   it('an alignment domain grants summon monster IX only as a spell of its own alignment', () => {
@@ -183,6 +183,20 @@ describe('summon spells', () => {
     expect(slot.lists.flatMap((l) => l.creatures).filter((c) => c.yours && c.barred)).toEqual([]);
     // Prepared in an ordinary slot, the same spell has only the alignment rule.
     expect(barred('summon-monster-ix', d)).not.toContain('Elemental (elder)');
+  });
+
+  it('align weapon cannot give a weapon an opposed alignment', () => {
+    expect(choices('align-weapon', hero('warpriest', 'NG', 'sarenrae'))).toEqual({ limits: ['Can’t make the weapon evil: opposed to your alignment (NG)'], lists: [] });
+    expect(choices('align-weapon', hero('inquisitor', 'LG', 'iomedae')).limits).toEqual(['Can’t make the weapon evil or chaotic: opposed to your alignment (LG)']);
+    expect(choices('align-weapon', hero('cleric', 'N', 'sarenrae')).limits).toEqual(['Can’t make the weapon evil: opposed to Sarenrae (NG)']);
+    expect(choices('align-weapon', hero('cleric', 'N', 'pharasma')).limits).toEqual([]);
+    expect(choices('align-weapon', hero('oracle', 'LG', 'iomedae')).limits).toEqual([]);
+    // "2nd: align weapon (good only)" in the Good domain's list. An ordinary slot keeps the choice.
+    const d = hero('cleric', 'NG', 'sarenrae', 5, { 'class-choices': { domains: ['good', 'sun'] } });
+    expect(choices('align-weapon', d, true).limits).toEqual(['Can’t make the weapon evil: opposed to your alignment (NG)', 'Only to make the weapon good: your domain grants it as a good spell']);
+    expect(choices('align-weapon', d).limits).toHaveLength(1);
+    // The spell itself is never blocked: some alignment is always open.
+    expect(opposed(d)).not.toContain('align-weapon');
   });
 
   it('nature’s ally has its caster’s alignment, so only a deity can be opposed to it', () => {

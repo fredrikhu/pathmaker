@@ -1532,7 +1532,7 @@ export function resolve(doc: CharacterDoc): Resolution {
       const aligned = doms.map((d) => C.ALIGNMENT_DOMAINS[d.id]).filter(Boolean);
       bonusSlot = {
         kind: 'domain', label: 'Domain', allowedByLevel,
-        ...(aligned.length ? { onlyAligned: { 'summon-monster-ix': aligned } } : {}),
+        ...(aligned.length ? { onlyAligned: { 'align-weapon': aligned, 'summon-monster-ix': aligned } } : {}),
       };
     } else if (isSpecialist) {
       const schoolName = C.schoolById.get((dec.classChoices['school'] ?? [])[0])?.name ?? 'School';

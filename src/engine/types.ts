@@ -396,8 +396,8 @@ export interface CastingBlock {
   /** The spells this class cannot cast because of their alignment, by spell id. Whether or not they
    *  are on its list; absent when there are none. */
   opposedSpells?: Record<string, OpposedSpell>;
-  /** The alignments behind `opposedSpells`, for a spell that takes its alignment from the creature it
-   *  summons: the spell can be cast, but not to bring one of these. Absent when there are none. */
+  /** The alignments behind `opposedSpells`, for a spell whose alignment is settled when it is
+   *  cast, by the creature it summons or the choice it offers: it can be cast, but not as one of these. Absent when there are none. */
   opposedAlignments?: OpposedAlignment[];
   /** Diminished Spellcasting (Kensai etc.): `slots` already reflect the −1/level. Flagged so the
    *  sheet can note it, since the reduced numbers alone don't explain themselves. */

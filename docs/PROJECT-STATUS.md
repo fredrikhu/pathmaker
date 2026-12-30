@@ -6,7 +6,7 @@ phase roadmap. Written so context isn't lost across sessions/compaction. Compani
 
 ## ▶ Resume here (last session end)
 
-**Current state** — branch `main`, **1,453 tests** passing; run
+**Current state** — branch `main`, **1,454 tests** passing; run
 `npx tsc --noEmit && npx vitest run && npm run build` to confirm.
 
 **Latest — spells opposed to your alignment.** A cleric, druid, hunter, inquisitor or warpriest cannot
@@ -21,14 +21,15 @@ pages print the rule (`ClassDef.noOpposedSpells`); an oracle, shaman, paladin, r
   deity changed keeps its slot with a warning and cannot be cast; a known one raises an issue. Domain
   slots follow the same rule. A spell an ally casts on you does not.
 - **Summon spells** take the alignment of what they bring, so they can be cast but not for an opposed
-  creature. `summons.ts` has the printed Summon Monster table (95 creatures); `summonChoices` marks the
-  ones this caster cannot bring, and `SummonList` shows them under the spell on the play mat and in the
+  creature. `summons.ts` has the printed Summon Monster table (95 creatures); `alignmentAtCast` marks the
+  ones this caster cannot bring, and `AlignmentAtCast` shows them under the spell on the play mat and in the
   builder. The starred animals take the caster's alignment, so they are never barred. Planar ally and
   gate can call anything, so they show the limit without a list. Nature's ally always has its caster's
-  alignment, and only a deity can be opposed to it. An alignment domain's own slot holds summon monster
-  IX "(good spell only)", which is applied too (`bonusSlot.onlyAligned`).
-- *Not checked:* align weapon, which has the alignment the caster gives the weapon. The Adventure Path
-  additions to the summoning table are optional and left out.
+  alignment, and only a deity can be opposed to it. The Adventure Path additions to the table are
+  optional and left out.
+- **Align weapon** has the alignment the caster gives the weapon, so it states the ones they cannot give.
+- **Alignment domains** hold align weapon "(good only)" and summon monster IX "(good spell only)" in
+  their own slot, which is applied too (`bonusSlot.onlyAligned`).
 
 **Prior — the rest of *Ultimate Magic*'s cleric spells.** 75 spells, 1st to 9th, which with remove
 sickness and interplanetary teleport is every spell the book puts on the cleric list. Each was read off

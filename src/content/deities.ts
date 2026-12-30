@@ -26,8 +26,8 @@ export const DEITIES: DeityDef[] = [
   { id: 'zon-kuthon', name: 'Zon-Kuthon', alignment: 'LE', domains: ['darkness', 'death', 'destruction', 'evil', 'law'], portfolio: 'Envy, pain, darkness, loss' },
 ];
 
-/** The domains that give summon monster IX "(good spell only)", and so on: in the domain slot it can
- *  bring only a creature that makes it a spell of the domain's own alignment. */
+/** The domains that give align weapon "(good only)" and summon monster IX "(good spell only)", and so
+ *  on: in the domain slot each can be cast only as a spell of the domain's own alignment. */
 export const ALIGNMENT_DOMAINS: Record<string, AlignmentDescriptor> = {
   chaos: 'chaotic', evil: 'evil', good: 'good', law: 'lawful',
 };

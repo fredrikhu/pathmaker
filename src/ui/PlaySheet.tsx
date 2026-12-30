@@ -17,7 +17,7 @@ import { CONDITIONS, conditionById, SPELLS, spellById, spellLevelOn, castableBy,
 import { useCharacter } from './useCharacter';
 import { useTip } from './Tooltip';
 import { spellCard, spellLevelLabel, spellStatLine } from './spellInfo';
-import { SummonList } from './SummonList';
+import { AlignmentAtCast } from './AlignmentAtCast';
 import type { SpellDef } from '../content/model';
 import { navigate } from './App';
 import { ThemeToggle } from './ThemeToggle';
@@ -1117,7 +1117,7 @@ export function PlaySheet({ id }: { id: string }) {
                                   sits under it — hover or tap for the full text. */}
                               {sp && <SpellBlurb sp={sp} kicker="Prepared spell" level={baseLvl} />}
                               {opposed && <OpposedNote opposed={opposed} />}
-                              {sp && !opposed && <SummonList sp={sp} block={block} alignment={alignment} indent={2} />}
+                              {sp && !opposed && <AlignmentAtCast sp={sp} block={block} alignment={alignment} indent={2} />}
                               {/* Metamagic chips: toggle the feats you own onto this prepared spell. A
                                   lower-level spell raised to this slot's level "fits"; over it warns. */}
                               {ownedMeta.length > 0 && filled && (
@@ -1187,7 +1187,7 @@ export function PlaySheet({ id }: { id: string }) {
                           </div>
                           {sp && <SpellBlurb sp={sp} kicker="Bonus slot" level={csList ? spellLevelOn(sp, csList) : null} indent={68} />}
                           {opposed && <OpposedNote opposed={opposed} indent={68} />}
-                          {sp && !opposed && <SummonList sp={sp} block={block} alignment={alignment} inBonusSlot indent={68} />}
+                          {sp && !opposed && <AlignmentAtCast sp={sp} block={block} alignment={alignment} inBonusSlot indent={68} />}
                           </div>
                         );
                       })()}
@@ -1757,7 +1757,7 @@ function MetamagicSpontaneousTool({ block, ownedMeta, alignment, usedAt, spend, 
         </button>
       </div>
       {sp && <SpellBlurb sp={sp} kicker="Spell" level={base} />}
-      {sp && <SummonList sp={sp} block={block} alignment={alignment} indent={2} />}
+      {sp && <AlignmentAtCast sp={sp} block={block} alignment={alignment} indent={2} />}
     </div>
   );
 }

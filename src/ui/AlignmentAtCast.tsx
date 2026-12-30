@@ -1,19 +1,20 @@
 import type { SpellDef } from '../content/model';
-import { summonChoices } from '../engine/spell-alignment';
+import { alignmentAtCast } from '../engine/spell-alignment';
 import type { Alignment, CastingBlock } from '../engine/types';
 
 const ORDINAL = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
 
-/** What a summon spell can bring, shown under the spell. A limit the caster's alignment puts on it is
- *  always in view; the creatures themselves fold away, since a high-level spell has over a hundred. */
-export function SummonList({ sp, block, alignment, inBonusSlot, indent = 0 }: {
+/** For a spell whose alignment is settled when it is cast, shown under the spell: the limits the
+ *  caster's alignment puts on it, and what a summon spell can bring. The limits are always in view; the
+ *  creatures fold away, since a high-level spell has close to a hundred. */
+export function AlignmentAtCast({ sp, block, alignment, inBonusSlot, indent = 0 }: {
   sp: SpellDef;
   block: CastingBlock;
   alignment: Alignment | null;
   inBonusSlot?: boolean;
   indent?: number;
 }) {
-  const choices = summonChoices(sp, block, alignment, inBonusSlot);
+  const choices = alignmentAtCast(sp, block, alignment, inBonusSlot);
   if (!choices || (!choices.limits.length && !choices.lists.length)) return null;
   return (
     <div style={{ paddingLeft: indent, marginTop: 3, fontSize: 11, lineHeight: 1.5, color: 'var(--color-neutral-400)' }}>

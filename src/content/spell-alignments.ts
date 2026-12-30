@@ -6,7 +6,7 @@ import type { AlignmentDescriptor } from './model';
 //
 // "[see text]" is not listed. The summon spells, planar allies and bindings take the alignment of what
 // they bring, which is in `summons.ts`. Elemental swarm brings nothing with an alignment. Align weapon
-// takes the alignment the caster chooses, and that is not checked.
+// takes the alignment the caster gives the weapon (`SpellDef.alignsWeapon`).
 const BY_ALIGNMENT: Record<AlignmentDescriptor, string[]> = {
   chaotic: [
     'chaos-hammer', 'cloak-of-chaos', 'dispel-law', 'magic-circle-against-law', 'protection-from-law',

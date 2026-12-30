@@ -769,6 +769,8 @@ export interface SpellDef {
   /** The spell has the alignment of the creature it brings, chosen from these lists. Empty when it can
    *  be any creature (planar ally, gate). Attached from `SPELL_SUMMONS`. */
   summons?: SummonGroup[];
+  /** The spell has the alignment its caster gives a weapon (align weapon). */
+  alignsWeapon?: true;
   /** The book a spell comes from, when it is not the Core Rulebook. Absent means Core, which is
    *  what the CRB list audit keys off: a splatbook spell that omits this is reported as an id the
    *  audit cannot account for, rather than quietly widening what "complete" means. */
