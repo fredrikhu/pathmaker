@@ -4,10 +4,11 @@ import type {
   Resolution, Sheet, SlotOption, Stat,
 } from './types';
 import { armorSlowedSpeed } from './types';
-import type { AttackLine, BlessingsBlock, BreakdownLine, CastingBlock, CompanionBlock, ConditionalBonus, DamageReduction, Defenses, EnergyAbsorption, EnergyResistance, GrantedFeat, InventoryItem, PlayState, ProgressionRow, ResourcePool, SpellLikeAbility } from './types';
+import type { AttackLine, BlessingsBlock, BreakdownLine, CastingBlock, CompanionBlock, ConditionalBonus, DamageReduction, Defenses, EnergyAbsorption, EnergyResistance, GrantedFeat, InventoryItem, PlayState, ProgressionRow, RecallableSpell, ResourcePool, SpellLikeAbility } from './types';
 import { resolveCompanion, type CompanionContext } from './companion';
 import { ABILITIES, abilityMod, abilitiesWithEffects } from './types';
 import { evalPredicate, explainFailure, type PredicateCtx } from './predicates';
+import { opposedAlignments, opposedSpell } from './spell-alignment';
 import { stack, type Contribution } from './stack';
 import {
   armorCheckPenaltyReduction, armorQualityBonus, compositeBowEffect, qualityCost, qualityPrefix,
@@ -760,9 +761,19 @@ function collectEffects(dec: Decisions, doc: CharacterDoc, level: number): Effec
   }
   // Running buffs — a cast spell is a timer carrying its resolved effects, so it flows through the
   // same typed-stacking pipeline as everything else and stops applying the moment the timer expires.
+  // One spell running twice (boots of speed and an ally's haste) counts once, the stronger casting of
+  // each bonus. Typed bonuses would settle that by themselves, but haste's +1 to attack has no type
+  // and its AC bonus is dodge, and both of those stack: "Multiple haste effects don't stack."
+  const fromSpells = new Map<string, Effect>();
   for (const t of doc.play?.timers ?? []) {
-    if (t.effects) effects.push(...t.effects);
+    for (const e of t.effects ?? []) {
+      if (!t.spellId) { effects.push(e); continue; }
+      const key = [t.spellId, e.target, e.type, e.condition ?? ''].join('|');
+      const other = fromSpells.get(key);
+      if (!other || Math.abs(e.value) > Math.abs(other.value)) fromSpells.set(key, e);
+    }
   }
+  effects.push(...fromSpells.values());
   return effects;
 }
 
@@ -784,6 +795,86 @@ function wornItemsWithStatus(doc: CharacterDoc): { item: C.WondrousItemDef; acti
     const active = n < C.SLOT_CAPACITY[item.slot];
     if (active) used.set(item.slot, n + 1);
     return { item, active };
+  });
+}
+
+/** Where a pearl of power that recalls two spells notes a level it has already recalled today, among
+ *  the other daily uses so that Rest clears it: its two spells have to be of different levels. */
+export const recalledLevelKey = (poolId: string, level: number | ''): string => `${poolId}:level-${level}`;
+
+/** The spells prepared and cast today, one entry for each that differs, for a pearl of power to bring
+ *  back. A spell "counts as the level of the spell slot necessary to cast it", so an empowered 1st-
+ *  level spell needs a 3rd-level pearl. Left out are the arcanist, whose preparation is not used up by
+ *  casting, and alchemists and investigators, whose extracts are not spells. */
+function spentSpells(play: PlayState | undefined, casting: CastingBlock[]): RecallableSpell[] {
+  const out: RecallableSpell[] = [];
+  const seen = new Set<string>();
+  for (const { classId, className, kind, list, preparedPerLevel, slots = [], bonusSlot } of casting) {
+    if (kind === 'spontaneous' || preparedPerLevel || list === 'alchemist') continue;
+    const add = (slotLevel: number, slot: number | 'bonus', spellId: string | undefined, meta: string[]) => {
+      const spell = spellId ? C.spellById.get(spellId) : undefined;
+      if (!spell) return;
+      const level = slot === 'bonus' ? slotLevel
+        : Math.min(slotLevel, C.effectiveSpellLevel(C.spellLevelOn(spell, list), meta, slotLevel));
+      const name = [...meta.map((m) => C.metamagicById.get(m)?.name).filter(Boolean), spell.name].join(' ');
+      const key = [classId, slotLevel, slot === 'bonus', name].join('|');
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ id: `${classId}:${slotLevel}:${slot}`, name, level, classId, className, slotLevel, slot });
+    };
+    for (let l = 1; l < slots.length; l++) {
+      for (const i of [...(play?.castPrepared?.[classId]?.[l] ?? [])].sort((a, b) => a - b)) {
+        if (i < slots[l]) add(l, i, play?.prepared?.[classId]?.[l]?.[i], play?.preparedMeta?.[classId]?.[l]?.[i] ?? []);
+      }
+      if (bonusSlot && play?.castBonus?.[classId]?.[l]) add(l, 'bonus', play?.preparedBonus?.[classId]?.[l], []);
+    }
+  }
+  return out;
+}
+
+/** The worn items as the sheet shows them. An item with a daily power also carries what the play mat
+ *  needs to use it. A scabbard's weapons are the ones with a melee line, since it holds a weapon you
+ *  draw to fight with, not a bow. Which of those it really fits (a quarterstaff?) is the table's
+ *  call. */
+function wornBlock(doc: CharacterDoc, weaponLines: AttackLine[], casting: CastingBlock[]): Sheet['worn'] {
+  const spent = spentSpells(doc.play, casting);
+  const named = (a: AttackLine) => `${a.qualityLabel ? `${a.qualityLabel} ` : ''}${a.name}`;
+  const copies = new Map<string, number>();
+  return wornItemsWithStatus(doc).map(({ item, active }) => {
+    const base = { id: item.id, name: item.name, slot: item.slot, cost: item.cost, desc: item.desc, active };
+    const power = item.activation;
+    if (!power || !active) return base;
+    // Counted per copy of the same item, so adding or removing a cloak never moves a spent use.
+    const copy = copies.get(item.id) ?? 0;
+    copies.set(item.id, copy + 1);
+    const poolId = `worn:${item.id}:${copy}`;
+    if (power.kind === 'spell') {
+      const { holds, ...rest } = power;
+      const runningId = doc.play?.timers?.find((t) => t.drawsOn?.poolId === poolId)?.id;
+      return { ...base, activation: {
+        ...rest, poolId, spellName: C.spellById.get(power.spellId)?.name ?? power.spellId, ...(runningId ? { runningId } : {}),
+        ...(holds ? {
+          weapons: weaponLines.filter((a) => a.keenEdge && !a.mode && holds.includes(a.id)).map((a) => ({
+            id: a.id, name: named(a), gains: a.keenEdge === 'doubles',
+          })),
+        } : {}),
+      } };
+    }
+    if (power.kind === 'recall') {
+      const usedPools = doc.play?.usedPools ?? {};
+      return { ...base, activation: {
+        kind: 'recall', poolId, perDay: power.perDay,
+        spells: spent.filter((s) => power.levels.includes(s.level) && !usedPools[recalledLevelKey(poolId, s.level)]),
+      } };
+    }
+    const weapons = weaponLines
+      .filter((a) => a.kind === 'melee' && !a.mode && a.slot !== 'unarmed')
+      .map((a) => ({
+        id: a.id,
+        name: named(a),
+        choices: power.weaponEnhancement.map((c) => ({ ...c, gains: c.bonus > (a.ownEnhancement ?? 0) })),
+      }));
+    return { ...base, activation: { kind: 'weapon', poolId, perDay: power.perDay, weapons } };
   });
 }
 
@@ -1438,10 +1529,21 @@ export function resolve(doc: CharacterDoc): Resolution {
       for (let L = 1; L <= 9; L++) {
         allowedByLevel[L] = [...new Set(doms.map((d) => d.spells[L - 1]).filter((x): x is string => !!x))];
       }
-      bonusSlot = { kind: 'domain', label: 'Domain', allowedByLevel };
+      const aligned = doms.map((d) => C.ALIGNMENT_DOMAINS[d.id]).filter(Boolean);
+      bonusSlot = {
+        kind: 'domain', label: 'Domain', allowedByLevel,
+        ...(aligned.length ? { onlyAligned: { 'align-weapon': aligned, 'summon-monster-ix': aligned } } : {}),
+      };
     } else if (isSpecialist) {
       const schoolName = C.schoolById.get((dec.classChoices['school'] ?? [])[0])?.name ?? 'School';
       bonusSlot = { kind: 'school', label: schoolName, school: schoolName };
+    }
+    const deity = C.deityById.get(dec.deityId ?? '');
+    const barred = opposedAlignments(c.klass, dec.alignment, deity);
+    const opposedSpells: NonNullable<CastingBlock['opposedSpells']> = {};
+    for (const s of C.SPELLS) {
+      const clash = opposedSpell(s, c.klass, dec.alignment, deity);
+      if (clash) opposedSpells[s.id] = clash;
     }
     return [{
       classId: c.klass.id,
@@ -1458,6 +1560,8 @@ export function resolve(doc: CharacterDoc): Resolution {
         : {}),
       // Each class's DC uses its own casting ability.
       dcBase: 10 + mods[csc.ability],
+      ...(Object.keys(opposedSpells).length ? { opposedSpells } : {}),
+      ...(barred.length ? { opposedAlignments: barred } : {}),
       ...(bonusSlot ? { bonusSlot } : {}),
       ...(csc.diminished ? { diminished: true } : {}),
       ...(csc.diminishedKnown ? { diminishedKnown: true } : {}),
@@ -1538,6 +1642,9 @@ export function resolve(doc: CharacterDoc): Resolution {
 
   const blessings = gatherBlessings(classes, dec, mods.wis);
 
+  const weaponLines = weaponAttacks(doc, stats, bab, mods.str, mods.dex, size, finesseGrant, weaponFeatBonuses(featParams), itemQuality(doc), new Set(featIds), prof,
+    unarmedStrike(classes, new Set(featIds), featParams, size, flurry), flurry.flurry);
+
   const sheet: Sheet = {
     level,
     stats, skillIds, classSkillIds, acpSkillIds, skillAbility,
@@ -1565,8 +1672,7 @@ export function resolve(doc: CharacterDoc): Resolution {
       ...(blessings ? [{ id: blessings.poolId, name: 'Blessings', max: blessings.perDay, unit: 'uses' as const }] : []),
     ],
     attacks: [
-      ...weaponAttacks(doc, stats, bab, mods.str, mods.dex, size, finesseGrant, weaponFeatBonuses(featParams), itemQuality(doc), new Set(featIds), prof,
-        unarmedStrike(classes, new Set(featIds), featParams, size, flurry), flurry.flurry),
+      ...weaponLines,
       ...naturalAttacks(dec, stats, bab, mods.str, new Set(featIds), doc.play),
     ],
     combatOptions: {
@@ -1577,8 +1683,7 @@ export function resolve(doc: CharacterDoc): Resolution {
     grantedFeats: allGrantedFeats(dec, level, (doc.decisions['feat-params'] as Record<string, string>) ?? {}),
     feats: featIds,
     inventory,
-    worn: wornItemsWithStatus(doc).map(({ item, active }) =>
-      ({ id: item.id, name: item.name, slot: item.slot, cost: item.cost, desc: item.desc, active })),
+    worn: wornBlock(doc, weaponLines, casting),
     ...gatherInnate(dec, level, mods.cha),
     ...(blessings ? { blessings } : {}),
     // A familiar reads most of its block off its master, so this has to come after the character's
@@ -1736,10 +1841,11 @@ function buildInventory(doc: CharacterDoc): InventoryItem[] {
   return out.sort((x, y) => rank(x) - rank(y) || x.name.localeCompare(y.name));
 }
 
-/** Double a weapon's threat range for keen: "×2" → "19–20/×2", "19–20/×2" → "17–20/×2".
+/** Double a weapon's threat range for keen: "×2" → "19–20/×2", "19–20/×2" → "17–20/×2". A weapon with
+ *  a multiplier for each head ("×3/×4") keeps both.
  *  The multiplier is untouched — keen widens the range, it never raises the multiplier. */
 export function doubleThreatRange(crit: string): string {
-  const m = crit.match(/^(?:(\d+)\s*[–-]\s*20\s*\/\s*)?(×\d+)$/);
+  const m = crit.match(/^(?:(\d+)\s*[–-]\s*20\s*\/\s*)?(×\d+(?:\/×\d+)?)$/);
   if (!m) return crit;
   const low = m[1] ? Number(m[1]) : 20;
   const widened = 20 - (20 - low + 1) * 2 + 1; // 20 → 19–20; 19 → 17–20; 18 → 15–20
@@ -1923,6 +2029,9 @@ interface UnarmedStrike {
   weapon: C.WeaponDef;
   /** The die already sized for the character (the class tables print Small values of their own). */
   die: string;
+  /** A monk's or brawler's unarmed strike "is treated as both a manufactured weapon and a natural
+   *  weapon" for spells that improve either; anyone else's is a natural weapon only. */
+  countsAsWeapon: boolean;
   notes: string[];
 }
 
@@ -2019,7 +2128,7 @@ function unarmedStrike(classes: ClassEntry[], featIds: Set<string>, featParams: 
     notes.push('Without Improved Unarmed Strike: nonlethal damage (−4 to hit to deal lethal), and striking provokes an attack of opportunity.');
   }
   if (flurry.note) notes.push(flurry.note);
-  return { weapon, die, notes };
+  return { weapon, die, countsAsWeapon: Boolean(best), notes };
 }
 
 function weaponAttacks(doc: CharacterDoc, stats: Record<string, Stat>, bab: number, strMod: number, dexMod: number, size: 'small' | 'medium', finesse: FinesseGrant, featBonuses: Map<string, WeaponFeatBonus>, quality: Record<string, ItemQuality>, featIds: Set<string>, prof: ProficiencyCtx, unarmed: UnarmedStrike | null = null, flurry?: Flurry): AttackLine[] {
@@ -2054,7 +2163,18 @@ function weaponAttacks(doc: CharacterDoc, stats: Record<string, Stat>, bab: numb
     // Masterwork / magic enhancement on this specific weapon.
     const q = quality[w.id];
     const qb = weaponQualityBonus(q);
-    const qualityLines: BreakdownLine[] = qb.attack ? [{ label: qb.label === 'mwk' ? 'Masterwork' : `Enhancement ${qb.label}`, value: qb.attack }] : [];
+    // An enhancement bonus a running effect has lent this weapon (magic weapon, scabbard of vigor). It is the same
+    // bonus type as the weapon's own enhancement and as masterwork, so the higher applies, judged
+    // for attack and damage apart: on a masterwork sword a +1 improves only the damage.
+    const lent = (doc.play?.timers ?? [])
+      .flatMap((t) => (t.weaponEnhancement?.weaponId === w.id ? [{ label: t.weaponEnhancement.source ?? t.label, bonus: t.weaponEnhancement.bonus }] : []))
+      .reduce<{ label: string; bonus: number } | null>((best, l) => (!best || l.bonus > best.bonus ? l : best), null);
+    const lentAttack = lent && lent.bonus > qb.attack ? lent : null;
+    const lentDamage = lent && lent.bonus > qb.damage ? lent : null;
+    const enhAttack = lentAttack?.bonus ?? qb.attack;
+    const enhDamage = lentDamage?.bonus ?? qb.damage;
+    const qualityLines: BreakdownLine[] = lentAttack ? [{ label: `${lentAttack.label} (enhancement)`, value: enhAttack }]
+      : qb.attack ? [{ label: qb.label === 'mwk' ? 'Masterwork' : `Enhancement ${qb.label}`, value: qb.attack }] : [];
     const props = (q?.properties ?? []).map((id) => C.weaponPropertyById.get(id)).filter(Boolean) as C.WeaponPropertyDef[];
     // A composite bow's Strength rating both caps its damage bonus and penalises a wielder too weak
     // to draw it, so it is resolved once here and feeds both the attack and the damage lines.
@@ -2082,7 +2202,7 @@ function weaponAttacks(doc: CharacterDoc, stats: Record<string, Stat>, bab: numb
       ...(flurryBabLift ? [{ label: 'Monk level as BAB', value: flurryBabLift }] : []),
       ...(asFlurry ? [{ label: asFlurry.name, value: -2 }] : []),
     ];
-    const attackTotal = base.total + (fb?.attack ?? 0) + qb.attack + finesseAdj + (pa?.penalty ?? 0) + twfPenalty
+    const attackTotal = base.total + (fb?.attack ?? 0) + enhAttack + finesseAdj + (pa?.penalty ?? 0) + twfPenalty
       + (proficient ? 0 : NON_PROFICIENT_PENALTY) + (bow?.attack ?? 0) + (asFlurry ? flurryBabLift - 2 : 0);
     // The off hand gets one attack (plus Improved/Greater), not the BAB iteratives.
     const bonuses = asFlurry ? flurryBonuses(attackTotal, asFlurry.bab, asFlurry.extra)
@@ -2132,13 +2252,17 @@ function weaponAttacks(doc: CharacterDoc, stats: Record<string, Stat>, bab: numb
     }
     // Buffs and penalties that hit weapon damage generally (Divine Favor, Sickened) ride here.
     const dmgStat = stats['damage:weapon'];
-    const dmgMod = strDamage + (fb?.damage ?? 0) + qb.damage + (pa?.damage ?? 0) + (dmgStat?.total ?? 0);
+    const dmgMod = strDamage + (fb?.damage ?? 0) + enhDamage + (pa?.damage ?? 0) + (dmgStat?.total ?? 0);
     if (!proficient) {
       notes.push(w.group === 'exotic'
         ? `Not proficient: −4 to attack. ${w.name} is exotic — Exotic Weapon Proficiency removes the penalty.`
         : w.group === 'firearms'
           ? 'Not proficient: −4 to attack. Exotic Weapon Proficiency (firearms) covers every firearm at once.'
           : `Not proficient: −4 to attack. Your class does not grant ${w.group} weapons.`);
+    }
+    if (lent) {
+      notes.push(`${lent.label}: +${lent.bonus} enhancement bonus on attack and damage while it runs.`
+        + `${qb.label ? ` It does not stack with this weapon’s own ${qb.label === 'mwk' ? 'masterwork bonus' : qb.label}; the higher applies.` : ''}`);
     }
     if (fb?.doublesThreat) notes.push('Improved Critical: this weapon’s threat range is doubled (does not stack with keen).');
     if (w.note) notes.push(w.note);
@@ -2152,8 +2276,14 @@ function weaponAttacks(doc: CharacterDoc, stats: Record<string, Stat>, bab: numb
     const damage = extraDice.length ? `${baseDamage} + ${extraDice.join(' + ')}` : baseDamage;
     // Keen and Improved Critical both double the threat range, and never together — applying
     // doubleThreatRange once when either is present is exactly the "does not stack" rule.
-    const widensThreat = Boolean(fb?.doublesThreat) || props.some((p) => p.doublesThreat);
-    const crit = widensThreat ? doubleThreatRange(w.crit) : w.crit;
+    // Keen edge running on it is a third way to the same doubling.
+    const ownKeen = Boolean(fb?.doublesThreat) || props.some((p) => p.doublesThreat);
+    const lentKeen = (doc.play?.timers ?? []).find((t) => t.keenWeapon?.weaponId === w.id)?.keenWeapon?.source;
+    const crit = ownKeen || lentKeen ? doubleThreatRange(w.crit) : w.crit;
+    if (lentKeen) {
+      notes.push(ownKeen ? `${lentKeen}: no effect, since this weapon’s threat range is already doubled and that does not stack.`
+        : `${lentKeen}: threat range doubled while it runs — ${crit} rather than ${w.crit}.`);
+    }
     // Every ability on the weapon says its piece here. The three that change the numbers used to
     // pass silently — the extra dice landed in the damage string, keen widened the crit and speed
     // inserted a repeated attack bonus, with nothing on the line admitting why — so each one now
@@ -2175,7 +2305,8 @@ function weaponAttacks(doc: CharacterDoc, stats: Record<string, Stat>, bab: numb
     const damageLines: BreakdownLine[] = [
       ...(showStrDamage ? [{ label: `Str modifier${scaleNote}`, value: strDamage }] : []),
       ...(fb?.damageLines ?? []),
-      ...(qb.damage ? [{ label: `Enhancement ${qb.label}`, value: qb.damage }] : []),
+      ...(lentDamage ? [{ label: `${lentDamage.label} (enhancement)`, value: enhDamage }]
+        : qb.damage ? [{ label: `Enhancement ${qb.label}`, value: qb.damage }] : []),
       ...(pa ? [{ label: `Power Attack${paScale === 'oneAndHalf' ? ' (1½×)' : paScale === 'half' ? ' (½×)' : ''}`, value: pa.damage }] : []),
       ...(dmgStat?.lines ?? []),
     ];
@@ -2190,6 +2321,10 @@ function weaponAttacks(doc: CharacterDoc, stats: Record<string, Stat>, bab: numb
       dmgType: w.dmgType, range: w.range,
       ...(qb.label ? { qualityLabel: qb.label } : {}),
       ...(props.length ? { properties: props.map((p) => p.name) } : {}),
+      ...(own && !own.countsAsWeapon ? {} : { ownEnhancement: qb.damage }),
+      ...(lentAttack || lentDamage ? { lentEnhancement: `+${lent!.bonus} ${lent!.label.toLowerCase()}` } : {}),
+      ...(/[PS]/.test(w.dmgType) && (!own || own.countsAsWeapon) ? { keenEdge: ownKeen ? 'no gain' as const : 'doubles' as const } : {}),
+      ...(lentKeen && !ownKeen ? { lentKeen: lentKeen.toLowerCase() } : {}),
       notes,
     };
     lines.push(line);
@@ -2666,16 +2801,21 @@ function buildSlotsAndIssues(
   // kept the bloodrager and the vampire hunter from ever picking a spell.
   if (klass?.spellcasting) {
     const sc = klass.spellcasting;
-    const listSpells = C.SPELLS.filter((s) => s.lists.includes(sc.list));
+    const listSpells = C.SPELLS.filter((s) => C.castableBy(s, sc.list, klass.id));
     // Filter by the spell's level *on this class's list*, not its flat level — a spell that is bard 2
     // but wizard 3 must appear at the right level for each caster.
     const spellsAt = (lvl: number) => listSpells.filter((s) => C.spellLevelOn(s, sc.list) === lvl);
     const opposed = new Set((dec.classChoices['opposition'] ?? []).map((o) => C.schoolById.get(o)?.name ?? o));
-    const optFor = (s: C.SpellDef): SlotOption => ({
-      id: s.id, name: s.name, desc: s.summary, tags: [s.school],
-      legal: true, caution: opposed.has(s.school) ? 'opposed — double slot' : undefined,
-      meta: { level: C.spellLevelOn(s, sc.list), school: s.school },
-    });
+    const deity = C.deityById.get(dec.deityId ?? '');
+    const optFor = (s: C.SpellDef): SlotOption => {
+      const clash = opposedSpell(s, klass, dec.alignment, deity);
+      return {
+        id: s.id, name: s.name, desc: s.summary, tags: [s.school],
+        legal: !clash, whyNot: clash?.why,
+        caution: opposed.has(s.school) ? 'opposed — double slot' : undefined,
+        meta: { level: C.spellLevelOn(s, sc.list), school: s.school },
+      };
+    };
     const M = ctx.maxSpellLevel;
 
     if (sc.kind === 'spontaneous') {

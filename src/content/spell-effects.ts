@@ -39,6 +39,34 @@ const abilityBuff = (ability: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha', not
 });
 
 export const SPELL_BUFFS: Record<string, SpellBuffDef> = {
+  // The bonus belongs to one weapon and does not stack with its own enhancement or masterwork
+  // bonus, so it is not an entry in `effects`; the attack lines settle which one applies.
+  'magic-weapon': {
+    scaling: '+1 enhancement on one weapon, for 1 minute per caster level',
+    at: (cl) => ({ rounds: cl * MINUTE, effects: [], weaponEnhancement: 1 }),
+  },
+  // No minimum in the text, so below caster level 4 there is no bonus at all.
+  'greater-magic-weapon': {
+    scaling: '+1 enhancement per four caster levels (max +5) on one weapon, for 1 hour per caster level',
+    caveat: 'Bypasses damage reduction as a magic weapon only, whatever the bonus. If it was cast on up to 50 arrows, bolts or bullets instead, pick the weapon that fires them; each loses the bonus once used.',
+    at: (cl) => ({ rounds: cl * HOUR, effects: [], weaponEnhancement: clamp(Math.floor(cl / 4), 0, 5) }),
+  },
+  // Which weapons: "only on piercing or slashing weapons", and never a natural one. `castChoice`
+  // offers those, and the attack line widens the range once however many effects would do it.
+  'keen-edge': {
+    scaling: 'doubles the threat range of one slashing or piercing weapon, for 10 minutes per caster level',
+    caveat: 'Does not stack with keen or Improved Critical. For a weapon that shoots, and for shuriken, it is on up to 50 pieces of ammunition, and each loses it once used.',
+    at: (cl) => ({ rounds: cl * 10 * MINUTE, effects: [], keenWeapon: true }),
+  },
+  // The bonus only matters against three kinds of effect, so it is an annotation on the saves.
+  'remove-sickness': {
+    scaling: '+4 morale on saves against disease, nausea and sickened effects, for 10 minutes per caster level',
+    caveat: 'It also suppresses one you already had. If you are marked sickened or nauseated, switch that condition off while this runs, and back on if it outlasts the spell.',
+    at: (cl) => ({
+      rounds: cl * 10 * MINUTE,
+      effects: [{ target: 'save:all', type: 'morale', value: 4, note: 'Remove Sickness', condition: 'against disease, nausea and sickened effects' }],
+    }),
+  },
   'divine-favor': {
     scaling: '+1 luck per three caster levels (min +1, max +3), for 1 minute',
     caveat: 'The luck bonus does not apply to spell damage.',
@@ -138,7 +166,8 @@ export const SPELL_BUFFS: Record<string, SpellBuffDef> = {
         ...attack(1, 'untyped', 'Haste'),
         { target: 'ac', type: 'dodge', value: 1, note: 'Haste' },
         { target: 'save:ref', type: 'dodge', value: 1, note: 'Haste' },
-        { target: 'speed', type: 'untyped', value: 30, note: 'Haste' },
+        // "This increase counts as an enhancement bonus", so it does not add to longstrider's.
+        { target: 'speed', type: 'enhancement', value: 30, note: 'Haste' },
       ],
     }),
   },
@@ -313,6 +342,50 @@ export const SPELL_BUFFS: Record<string, SpellBuffDef> = {
     }),
   },
 
+  // ---- Ultimate Magic ----
+  // Remove sickness, above, is the book's other one. Not here because the numbers fall on someone
+  // else: archon's aura, aura of doom, vision of hell, the symbols. Badger's ferocity is keen edge
+  // for as long as you concentrate, which is not a length a timer can count down. Bestow grace of
+  // the champion adds the target's own Charisma, which `at` is not told.
+  'protective-penumbra': {
+    scaling: '+2 on saves against hazards of bright light, for 10 minutes per caster level',
+    caveat: 'You also ignore the penalties of light blindness and light sensitivity. If you are marked dazzled or blinded by light, switch that condition off while this runs.',
+    at: (cl) => ({
+      rounds: cl * 10 * MINUTE,
+      effects: [{ target: 'save:all', type: 'untyped', value: 2, note: 'Protective Penumbra', condition: 'against nonmagical hazards of bright light' }],
+    }),
+  },
+  'blessing-of-the-mole': {
+    scaling: '+2 competence on Stealth, for 1 minute per caster level',
+    caveat: 'You also have darkvision 30 ft.',
+    at: (cl) => ({
+      rounds: cl * MINUTE,
+      effects: [{ target: 'skill:stealth', type: 'competence', value: 2, note: 'Blessing of the Mole' }],
+    }),
+  },
+  // The page calls it "the standard +8 bonus", which is the racial one a swim speed always brings, so
+  // it adds nothing for a creature that swims already.
+  'ride-the-waves': {
+    scaling: '+8 on Swim, from a swim speed of 30 ft, for 1 hour per caster level',
+    caveat: 'You also breathe water, have a swim speed of 30 ft, and can take 10 on Swim checks even when distracted or endangered.',
+    at: (cl) => ({
+      rounds: cl * HOUR,
+      effects: [{ target: 'skill:swim', type: 'racial', value: 8, note: 'Ride the Waves' }],
+    }),
+  },
+  // Both bonuses are only for what is inside the area, so both are annotations.
+  'circle-of-clarity': {
+    scaling: '+4 on saves to see through figments and glamers, and half your caster level (max +10) on Perception, within 20 ft of its center, for 1 round per caster level',
+    caveat: 'Concealment short of total is also negated in the area.',
+    at: (cl) => ({
+      rounds: cl,
+      effects: [
+        { target: 'save:will', type: 'untyped', value: 4, note: 'Circle of Clarity', condition: 'to recognize figments and glamers in the area' },
+        { target: 'skill:perception', type: 'untyped', value: Math.min(Math.floor(cl / 2), 10), note: 'Circle of Clarity', condition: 'to notice creatures or objects in the area' },
+      ],
+    }),
+  },
+
   // ---- Monster Codex ----
   ironskin: {
     scaling: '+4 natural armor, +1 more per four caster levels above 4th (max +7), for 1 minute per caster level',
@@ -336,6 +409,24 @@ export const SPELL_BUFFS: Record<string, SpellBuffDef> = {
 const perLevel = (die: number, maxDice: number, label?: string): SpellDamageDef => ({
   ...(label ? { label } : {}),
   at: (cl) => `${clamp(cl, 1, maxDice)}d${die}`,
+});
+
+/** The four alignment bolts, one shape: 1d8 per two caster levels (max 5d8) to a creature of the
+ *  opposed alignment, half that to one on neither side, and 1d6 per caster level (max 10d6) to an
+ *  opposed outsider, with a rider that a Will save prevents along with half the damage. */
+const alignmentBolt = (foe: string, rider: string): SpellDamageDef => ({
+  at: (cl) => `${clamp(Math.floor(cl / 2), 1, 5)}d8`,
+  note: (cl) => `to ${foe} creatures, half to neutral ones; ${foe} outsiders take ${clamp(cl, 1, 10)}d6 and are ${rider} for 1 round`,
+});
+
+/** The javelins of holy ice and unholy ice, rolled one at a time because each needs its own hit. The
+ *  last point is only for what the water harms, so it is said rather than added. */
+const iceJavelins = (water: string): SpellDamageDef => ({
+  at: () => '1d6+1',
+  note: (cl) => {
+    const n = clamp(cl, 1, 15);
+    return `per javelin, 1 of it cold, and 1 more to creatures ${water} water harms; ${n} javelin${n === 1 ? '' : 's'}, each an attack at your base attack bonus + Wis`;
+  },
 });
 
 // Self-directed attackers. Both act once a round on your turn, so they belong on the mat as a
@@ -421,6 +512,20 @@ export const SPELL_DAMAGE: Record<string, SpellDamageDef> = {
   'flame-blade': { at: (cl) => `1d8+${clamp(Math.floor(cl / 2), 0, 10)}`, note: () => 'fire, on a melee touch attack with the blade' },
   'call-lightning-storm': { at: () => '3d10', note: () => 'per bolt, one bolt per round' },
 
+  // --- Ultimate Magic ---
+  'arrow-of-law': alignmentBolt('chaotic', 'dazed'),
+  'dread-bolt': alignmentBolt('good', 'sickened'),
+  'shard-of-chaos': alignmentBolt('lawful', 'slowed'),
+  'spear-of-purity': alignmentBolt('evil', 'blinded'),
+  'sands-of-time': { at: (cl) => `3d6+${clamp(cl, 1, 15)}`, note: () => 'to an object, construct or undead only' },
+  'fleshworm-infestation': { at: () => '1d6', note: () => 'each round it fails its Fortitude save, with 2 points of Dexterity damage' },
+  'terrible-remorse': { at: () => '1d8', note: () => 'plus the target’s own Strength modifier, each round it fails its Will save' },
+  'holy-ice': iceJavelins('holy'),
+  'unholy-ice': iceJavelins('unholy'),
+  serenity: { at: () => '3d6', note: () => 'nonlethal, each round it tries to harm another creature' },
+  'cold-ice-strike': perLevel(6, 15),
+  'polar-midnight': { at: () => '5d6', note: () => 'cold, each round, with 1d6 points of Dexterity damage unless it makes its Fortitude save' },
+
   // Inflict wounds — the mirror of cure, dealing negative energy (and healing undead instead).
   'inflict-light-wounds': { at: (cl) => `1d8+${clamp(cl, 1, 5)}`, note: () => 'negative energy — heals undead instead' },
   'inflict-moderate-wounds': { at: (cl) => `2d8+${clamp(cl, 1, 10)}`, note: () => 'negative energy — heals undead instead' },
@@ -432,6 +537,7 @@ export const SPELL_DAMAGE: Record<string, SpellDamageDef> = {
   'cure-moderate-wounds': { label: 'healed', at: (cl) => `2d8+${clamp(cl, 1, 10)}` },
   'cure-serious-wounds': { label: 'healed', at: (cl) => `3d8+${clamp(cl, 1, 15)}` },
   'cure-critical-wounds': { label: 'healed', at: (cl) => `4d8+${clamp(cl, 1, 20)}` },
+  'symbol-of-healing': { label: 'healed', at: (cl) => `2d8+${clamp(cl, 1, 15)}`, note: () => 'to each creature within 60 ft, once in 24 hours; undead take it as damage, Will half' },
   aid: { label: 'temporary HP', at: (cl) => `1d8+${clamp(cl, 1, 10)}` },
   'false-life': { label: 'temporary HP', at: (cl) => `1d10+${clamp(cl, 1, 10)}` },
 };

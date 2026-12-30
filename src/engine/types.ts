@@ -160,6 +160,17 @@ export interface Timer {
   /** A protection-from-energy pool this spell placed: absorbs `remaining` more points of `type`
    *  damage before the spell discharges. Depletes as damage is applied. */
   absorb?: { type: EnergyType; remaining: number };
+  /** An enhancement bonus lent to one weapon's attack and damage rolls while this runs (scabbard of
+   *  vigor). Not in `effects` because it belongs to that weapon alone, and because it competes with
+   *  the weapon's own enhancement or masterwork bonus: the higher applies, they never add.
+   *  `source` names it in the weapon's breakdown ("Magic Weapon"); the timer's label when absent. */
+  weaponEnhancement?: { weaponId: string; bonus: number; source?: string };
+  /** One weapon whose threat range is doubled while this runs (keen edge). `source` names it on the
+   *  weapon's line. `fixed` marks one a scabbard cast, which is on the blade that was in it. */
+  keenWeapon?: { weaponId: string; source: string; fixed?: true };
+  /** A daily allowance of rounds this effect spends as it runs (boots of speed): one from the pool
+   *  for each round that ends. `spent` is how many it has used since it was switched on. */
+  drawsOn?: { poolId: string; spent: number };
 }
 
 /** One companion creature's play state: its hit points, and the conditions on it. */
@@ -350,6 +361,20 @@ export interface ProgressionRow {
 
 /** One casting class's own progression. A multiclass caster has one block per casting class —
  *  there is no merged progression, so these are never summed. */
+/** A spell a class cannot cast because its alignment is opposed to the caster's or their deity's. */
+export interface OpposedSpell {
+  /** The descriptor that clashes, for a short tag beside the spell's name. */
+  alignment: 'chaotic' | 'evil' | 'good' | 'lawful';
+  /** The whole reason: "evil spell, opposed to your alignment (NG)". */
+  why: string;
+}
+
+/** An alignment whose spells a class cannot cast, and what it is opposed to: "your alignment (NG)". */
+export interface OpposedAlignment {
+  alignment: OpposedSpell['alignment'];
+  to: string;
+}
+
 export interface CastingBlock {
   classId: string;
   className: string;
@@ -368,6 +393,12 @@ export interface CastingBlock {
   preparedPerLevel?: number[];
   /** 10 + this class's casting-ability modifier; the per-spell DC adds the spell's level. */
   dcBase: number;
+  /** The spells this class cannot cast because of their alignment, by spell id. Whether or not they
+   *  are on its list; absent when there are none. */
+  opposedSpells?: Record<string, OpposedSpell>;
+  /** The alignments behind `opposedSpells`, for a spell whose alignment is settled when it is
+   *  cast, by the creature it summons or the choice it offers: it can be cast, but not as one of these. Absent when there are none. */
+  opposedAlignments?: OpposedAlignment[];
   /** Diminished Spellcasting (Kensai etc.): `slots` already reflect the −1/level. Flagged so the
    *  sheet can note it, since the reduced numbers alone don't explain themselves. */
   diminished?: boolean;
@@ -383,6 +414,8 @@ export interface CastingBlock {
     /** Domain slot: allowed spell ids at each spell level (index = spell level; index 0 unused).
      *  Only spells that exist in the catalogue are listed, so the picker can always offer them. */
     allowedByLevel?: string[][];
+    /** Domain slot: spells it holds only as a spell of one of these alignments, by spell id. */
+    onlyAligned?: Record<string, OpposedSpell['alignment'][]>;
     /** School slot: the specialty school name, used to filter the spellbook pool. */
     school?: string;
   };
@@ -461,8 +494,83 @@ export interface AttackLine {
   qualityLabel?: string;
   /** Named special abilities on this weapon (display names), e.g. ["Flaming", "Keen"]. */
   properties?: string[];
+  /** A running effect's enhancement bonus that is raising these numbers right now, e.g.
+   *  "+4 scabbard of vigor". Absent when the weapon's own bonus is as high. */
+  lentEnhancement?: string;
+  /** The weapon's own enhancement bonus to damage, 0 for an ordinary or masterwork one: what a lent
+   *  bonus has to beat. Present only on what counts as a weapon for a spell like magic weapon, so
+   *  not on natural attacks, nor on unarmed strikes other than a monk's or brawler's. */
+  ownEnhancement?: number;
+  /** What keen edge would do for this weapon: double its threat range, or nothing because keen or
+   *  Improved Critical already has. Absent when it cannot be cast on it at all, being "only on
+   *  piercing or slashing weapons" and never on a natural one. */
+  keenEdge?: 'doubles' | 'no gain';
+  /** The running effect doubling its threat range right now ("keen edge"). Absent when the weapon's
+   *  own range is already doubled. */
+  lentKeen?: string;
   /** Rules caveats not folded into the numbers (thrown, two-handed Str, TWF penalties…). */
   notes: string[];
+}
+
+/** A worn item's daily power, ready to use from the play mat. */
+export type WornActivation = WornWeaponPower | WornSpellPower | WornRecallPower;
+
+interface WornPowerBase {
+  /** The key its uses are tracked under in `play.usedPools`, so Rest restores them. One per item
+   *  worn, so two scabbards each have their own. */
+  poolId: string;
+  /** Uses a day, or rounds a day for a power that is switched on and off. */
+  perDay: number;
+}
+
+/** A bonus lent to a weapon (scabbard of vigor): which weapons it can go on, and what each could be
+ *  given. Using it is `activateWornItem` in `worn-items.ts`. */
+export interface WornWeaponPower extends WornPowerBase {
+  kind: 'weapon';
+  /** The melee weapons the character has, in-hand ones first. */
+  weapons: {
+    id: string;
+    name: string;
+    /** `gains` is false when the weapon's own enhancement bonus is already as high, so using it
+     *  would spend the day's use on nothing. */
+    choices: { bonus: number; rounds: number; gains: boolean }[];
+  }[];
+}
+
+/** A spell the item puts on its wearer (boots of speed, bracers of falcon's aim). Using it is
+ *  `startWornSpell` in `worn-items.ts`. */
+export interface WornSpellPower extends WornPowerBase {
+  kind: 'spell';
+  spellId: string;
+  spellName: string;
+  casterLevel: number;
+  action: 'free' | 'standard';
+  duration: { unit: 'uses'; rounds: number } | { unit: 'rounds' };
+  /** The timer it is running on right now, for a power that can be switched off again. */
+  runningId?: string;
+  /** For a spell cast on a weapon: the character's weapons the item can hold. `gains` is false when
+   *  the spell would do nothing for it. */
+  weapons?: { id: string; name: string; gains: boolean }[];
+}
+
+/** Prepares a spent spell again (pearl of power). Using it is `recallSpell` in `worn-items.ts`. */
+export interface WornRecallPower extends WornPowerBase {
+  kind: 'recall';
+  /** What it could bring back right now: spells cast today, of a level it still works for. */
+  spells: RecallableSpell[];
+}
+
+/** One spell that was prepared and cast today, and the slot it was in. */
+export interface RecallableSpell {
+  id: string;
+  name: string;
+  /** The level it counts as: that of the slot it needs, so metamagic raises it. */
+  level: number;
+  classId: string;
+  className: string;
+  slotLevel: number;
+  /** Its place among the prepared slots of that level, or the domain/school bonus slot. */
+  slot: number | 'bonus';
 }
 
 /** One natural-attack line on a companion, already carrying the size and primary/secondary math. */
@@ -596,8 +704,9 @@ export interface Sheet {
   combatOptions: { canPowerAttack: boolean; canTwoWeapon: boolean };
   /** Damage reduction and energy resistance in force, from race, class and running buffs. */
   defenses: Defenses;
-  /** Worn magic items. `active` false means a full body slot is suppressing it. */
-  worn: { id: string; name: string; slot: string; cost: number; desc: string; active: boolean }[];
+  /** Worn magic items. `active` false means a full body slot is suppressing it. `activation` is
+   *  present on the ones with a power to use at the table. */
+  worn: { id: string; name: string; slot: string; cost: number; desc: string; active: boolean; activation?: WornActivation }[];
   /** Special senses (darkvision, low-light, scent…) surfaced on the mat as badges. */
   senses: string[];
   /** Innate spell-like abilities. A per-day `uses` is tracked via `play.usedPools[id]`, so it

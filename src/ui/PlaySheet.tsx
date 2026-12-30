@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { loadCharacter } from '../storage/store';
 import { newCharacter } from '../engine/character';
-import { ABILITIES, abilityMod, emptyPlayState, normalizePlayState, fmtMod, type Ability, type ActionType, type CastingBlock, type CompanionPlayState, type DamageKind, type PlayState, type Timer } from '../engine/types';
+import { ABILITIES, abilityMod, emptyPlayState, normalizePlayState, fmtMod, type Ability, type ActionType, type Alignment, type CastingBlock, type CompanionPlayState, type DamageKind, type OpposedSpell, type PlayState, type Timer, type WornRecallPower, type WornSpellPower, type WornWeaponPower } from '../engine/types';
 import {
   advanceTime, nextRound, startEncounter, endEncounter, addTimer, removeTimer, rest as restPlay,
   durationLabel, ROUNDS_PER_MINUTE, ROUNDS_PER_HOUR,
@@ -10,12 +10,14 @@ import { consume, unconsume, spendCharges, restoreCharges, restock } from '../en
 import { rollAttack, rollCheck, rollDamage, rollSave, rollMissChance, threatRange, CONCEALMENT, type Concealment, type MetamagicDamageMods } from '../engine/dice';
 import { applyDamage, bypassOptions, ENERGY_TYPES } from '../engine/damage';
 import { vitals, takeLethal, takeNonlethal, heal as healHp } from '../engine/vitals';
-import { allyCastableBuffs, spellBuffTimer, spellDamageAt, spellAttackerTimer } from '../engine/buffs';
+import { allyCastableBuffs, castChoice, defaultCastChoice, moveWeaponBuff, spellBuffTimer, spellDamageAt, spellAttackerTimer, weaponOfTimer, type CastChoice } from '../engine/buffs';
+import { activateWornItem, recallSpell, setWornUses, startWornSpell } from '../engine/worn-items';
 import { spendAction, resetActions, COMMON_ACTIONS, type ActionCost } from '../engine/actions';
-import { CONDITIONS, conditionById, SPELLS, spellById, spellLevelOn, classById, skillById, METAMAGIC, effectiveSpellLevel, dcSpellLevel, type MetamagicDef } from '../content/index';
+import { CONDITIONS, conditionById, SPELLS, spellById, spellLevelOn, castableBy, classById, skillById, METAMAGIC, effectiveSpellLevel, dcSpellLevel, type MetamagicDef } from '../content/index';
 import { useCharacter } from './useCharacter';
 import { useTip } from './Tooltip';
 import { spellCard, spellLevelLabel, spellStatLine } from './spellInfo';
+import { AlignmentAtCast } from './AlignmentAtCast';
 import type { SpellDef } from '../content/model';
 import { navigate } from './App';
 import { ThemeToggle } from './ThemeToggle';
@@ -185,6 +187,7 @@ export function PlaySheet({ id }: { id: string }) {
     usedSlots: { ...p.usedSlots, [cls]: { ...p.usedSlots[cls], [l]: Math.max(0, v) } },
   }));
 
+  const alignment = (doc.decisions['alignment'] as Alignment | null) ?? null;
   const rawBook = doc.decisions['spell-picks'];
   const spellbook: Record<number, string[]> = Array.isArray(rawBook) ? { 1: rawBook as string[] } : ((rawBook as Record<number, string[]>) ?? {});
 
@@ -194,7 +197,7 @@ export function PlaySheet({ id }: { id: string }) {
     if (!csc) return [];
     const pool = csc.kind === 'prepared-book'
       ? (spellbook[level] ?? []).map((id) => spellById.get(id)!).filter(Boolean)
-      : SPELLS.filter((s) => s.lists.includes(csc.list as never) && spellLevelOn(s, csc.list) === level);
+      : SPELLS.filter((s) => castableBy(s, csc.list, cls) && spellLevelOn(s, csc.list) === level);
     return pool.slice().sort((a, b) => a.name.localeCompare(b.name));
   };
 
@@ -377,11 +380,11 @@ export function PlaySheet({ id }: { id: string }) {
   // A spell's list decides which of a multiclass caster's caster levels applies, so the picker
   // offers only spells this character can actually cast, at the caster level that casts them.
   // The casting block whose caster level actually casts this spell — the highest among the classes
-  // whose list contains it. Carries the caster level and the DC base a self-directed attacker needs.
+  // whose list contains it and whose alignment allows it. Carries the caster level and the DC base a self-directed attacker needs.
   const castingBlockFor = (spellId: string) => {
     const sp = spellById.get(spellId);
     if (!sp) return null;
-    const matching = sheet.casting.filter((b) => sp.lists.includes(b.list as never));
+    const matching = sheet.casting.filter((b) => castableBy(sp, b.list, b.classId) && !b.opposedSpells?.[sp.id]);
     return matching.length ? matching.reduce((best, b) => (b.casterLevel > best.casterLevel ? b : best)) : null;
   };
   const casterLevelFor = (spellId: string): number | null => castingBlockFor(spellId)?.casterLevel ?? null;
@@ -389,8 +392,17 @@ export function PlaySheet({ id }: { id: string }) {
   const runningSpells = SPELLS.filter((s) => (s.buff || s.attacker) && casterLevelFor(s.id) !== null);
   const [buffPick, setBuffPick] = useState('');
   const [buffParam, setBuffParam] = useState('');
-  // The cast-time choice the picked spell requires (resist energy's energy type), if any.
-  const buffPickParam = buffPick ? spellById.get(buffPick)?.buff?.param : undefined;
+  // The cast-time choice the picked spell requires (resist energy's energy type, magic weapon's
+  // weapon), if any.
+  const choiceFor = (spellId: string, casterLevel: number): CastChoice | null => {
+    const sp = spellById.get(spellId);
+    return sp ? castChoice(sp, casterLevel, sheet.attacks) : null;
+  };
+  /** Whether the picked option is one that can be cast. A weapon can stop gaining after it was
+   *  picked, when the ally's caster level is lowered. */
+  const choiceMade = (choice: CastChoice | null, picked: string) =>
+    !choice || choice.options.some((o) => o.id === picked && !o.noGain);
+  const buffPickChoice = choiceFor(buffPick, casterLevelFor(buffPick) ?? 1);
 
   // ---- A buff someone else cast on you ----
   // The party cleric's Bless lands on your sheet, not theirs, and it resolves at *their* caster
@@ -403,7 +415,7 @@ export function PlaySheet({ id }: { id: string }) {
   const [allyParam, setAllyParam] = useState('');
   // Defaulted to your own level: a party member is usually near it, and it beats an empty box.
   const [allyCasterLevel, setAllyCasterLevel] = useState(doc.level);
-  const allyPickParam = allyPick ? spellById.get(allyPick)?.buff?.param : undefined;
+  const allyPickChoice = choiceFor(allyPick, allyCasterLevel);
 
   const casterAbilityMods = ABILITIES.reduce((m, ab) => {
     m[ab] = abilityMod(sheet.stats[`ability:${ab}`]?.total ?? 10);
@@ -418,7 +430,7 @@ export function PlaySheet({ id }: { id: string }) {
     if (!sp || !block) return;
     const id = `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
     const timer = sp.buff
-      ? spellBuffTimer(sp, block.casterLevel, id, param, undefined, metaIds)
+      ? spellBuffTimer(sp, block.casterLevel, id, param ?? defaultCastChoice(choiceFor(spellId, block.casterLevel)), undefined, metaIds)
       : spellAttackerTimer(sp, {
           casterLevel: block.casterLevel,
           bab: sheet.stats['bab']?.total ?? 0,
@@ -567,9 +579,28 @@ export function PlaySheet({ id }: { id: string }) {
                     {t.conditionId && <span className="tag tag-neutral" style={{ fontSize: 10 }}>{conditionById.get(t.conditionId)?.name}</span>}
                     {t.effects?.length ? (
                       <span className="text-muted" style={{ fontSize: 11 }}>
-                        {t.effects.map((e) => `${fmtMod(e.value)} ${e.target.replace('attack:', '').replace('damage:weapon', 'weapon damage').replace('save:all', 'saves').replace('skill:all', 'skills').replace('save:ref', 'Reflex')}${e.condition ? ` ${e.condition}` : ''}`).join(' · ')}
+                        {t.effects.map((e) => `${fmtMod(e.value)} ${e.target.replace('attack:', '').replace('damage:weapon', 'weapon damage').replace('save:all', 'saves').replace('skill:all', 'skills').replace(/^skill:(.+)$/, (_, id) => skillById.get(id)?.name ?? id).replace('save:ref', 'Reflex')}${e.condition ? ` ${e.condition}` : ''}`).join(' · ')}
                       </span>
                     ) : null}
+                    {(() => {
+                      const on = weaponOfTimer(t, sheet.attacks);
+                      if (!on) return null;
+                      const { weaponId, options: weapons } = on;
+                      const canMove = weapons.length > 1 && weapons.some((w) => w.id === weaponId);
+                      return (
+                        <span className="text-muted" style={{ fontSize: 11 }}>
+                          {t.weaponEnhancement ? fmtMod(t.weaponEnhancement.bonus) : 'doubles'}{' '}
+                          {canMove ? (
+                            <select className="input" style={{ width: 'auto', maxWidth: '100%', fontSize: 11, padding: '2px 5px' }} aria-label={`Weapon ${t.label} is on`}
+                              title="The weapon this was cast on" value={weaponId}
+                              onChange={(e) => applyClock((p) => moveWeaponBuff(p, t.id, e.target.value))}>
+                              {weapons.map((w) => <option key={w.id} value={w.id} disabled={w.noGain && w.id !== weaponId}>{w.name}{w.noGain ? ' — no gain' : ''}</option>)}
+                            </select>
+                          ) : (sheet.attacks.find((a) => a.id === weaponId && !a.mode)?.name ?? 'weapon').toLowerCase()}
+                          {' '}{t.weaponEnhancement ? 'attack and damage' : 'threat range'}
+                        </span>
+                      );
+                    })()}
                     {atk ? (
                       <span className="text-muted num" style={{ fontSize: 11 }}>
                         {atkLabel ? `${atkLabel} · ` : ''}{atk.damage} {atk.dmgType}{atk.save ? ` · ${atk.save}` : ''}
@@ -625,15 +656,10 @@ export function PlaySheet({ id }: { id: string }) {
                 <option value="">— choose a spell —</option>
                 {runningSpells.map((s) => <option key={s.id} value={s.id}>{s.name} (CL {casterLevelFor(s.id)}) — {(s.buff ?? s.attacker)!.scaling}</option>)}
               </select>
-              {/* A spell with a cast-time choice (resist energy) shows its options before you cast. */}
-              {buffPickParam && (
-                <select className="input" style={{ width: 'auto', fontSize: 12, padding: '4px 7px' }} value={buffParam}
-                  onChange={(e) => setBuffParam(e.target.value)}>
-                  <option value="">{buffPickParam.label}…</option>
-                  {buffPickParam.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                </select>
-              )}
-              <button className="btn btn-secondary" style={{ fontSize: 12 }} disabled={!buffPick || (!!buffPickParam && !buffParam)}
+              {/* A spell with a cast-time choice (resist energy, magic weapon) shows its options before
+                  you cast. */}
+              {buffPickChoice && <CastChoiceSelect choice={buffPickChoice} value={buffParam} onChange={setBuffParam} />}
+              <button className="btn btn-secondary" style={{ fontSize: 12 }} disabled={!buffPick || !choiceMade(buffPickChoice, buffParam)}
                 onClick={() => { castRunning(buffPick, buffParam || undefined); setBuffPick(''); setBuffParam(''); }}>Cast</button>
               <span className="text-muted" style={{ fontSize: 11 }}>expending the slot is still up to you, below</span>
             </div>
@@ -653,14 +679,8 @@ export function PlaySheet({ id }: { id: string }) {
               <input className="input" style={{ width: 52, fontSize: 12, padding: '4px 7px', textAlign: 'center' }} type="number" min={1}
                 value={allyCasterLevel} onChange={(e) => setAllyCasterLevel(Math.max(1, Math.round(Number(e.target.value) || 1)))} />
             </label>
-            {allyPickParam && (
-              <select className="input" style={{ width: 'auto', fontSize: 12, padding: '4px 7px' }} value={allyParam}
-                onChange={(e) => setAllyParam(e.target.value)}>
-                <option value="">{allyPickParam.label}&hellip;</option>
-                {allyPickParam.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </select>
-            )}
-            <button className="btn btn-secondary" style={{ fontSize: 12 }} disabled={!allyPick || (!!allyPickParam && !allyParam)}
+            {allyPickChoice && <CastChoiceSelect choice={allyPickChoice} value={allyParam} onChange={setAllyParam} />}
+            <button className="btn btn-secondary" style={{ fontSize: 12 }} disabled={!allyPick || !choiceMade(allyPickChoice, allyParam)}
               onClick={() => { receiveBuff(allyPick, allyCasterLevel, allyParam || undefined); setAllyPick(''); setAllyParam(''); }}>Apply</button>
           </div>
           </>)}
@@ -902,6 +922,9 @@ export function PlaySheet({ id }: { id: string }) {
                   {atk.properties?.map((p) => (
                     <span key={p} className="tag tag-neutral" style={{ fontSize: 10 }}>{p}</span>
                   ))}
+                  {[atk.lentEnhancement, atk.lentKeen].map((lent) => lent && (
+                    <span key={lent} className="tag" style={{ fontSize: 10, color: 'var(--color-accent-300)' }}>{lent}</span>
+                  ))}
                   <span style={{ flex: 1 }} />
                   {/* Rolling must not also open the breakdown card, hence stopPropagation. */}
                   <RollButton label="d20" title={`Roll to hit at ${fmtMod(atk.bonuses[0])}`}
@@ -998,7 +1021,7 @@ export function PlaySheet({ id }: { id: string }) {
                 and it spends a slot of the raised effective level. */}
             {!isPrepared && ownedMeta.length > 0 && (
               <MetamagicSpontaneousTool
-                block={block} ownedMeta={ownedMeta}
+                block={block} ownedMeta={ownedMeta} alignment={alignment}
                 usedAt={(l) => usedAt(cls, l)}
                 spend={(l) => setUsed(cls, l, usedAt(cls, l) + 1)}
                 rollDamageFor={rollDamageFor}
@@ -1049,7 +1072,8 @@ export function PlaySheet({ id }: { id: string }) {
                           const casted = !splitPool && cast.has(i);
                           const filled = !!prep[i];
                           const sp = prep[i] ? spellById.get(prep[i]!) : undefined;
-                          const dmg = sp ? spellDamageAt(sp, block.casterLevel) : null;
+                          const opposed = sp && block.opposedSpells?.[sp.id];
+                          const dmg = sp && !opposed ? spellDamageAt(sp, block.casterLevel) : null;
                           const applied = ownedMeta.length ? preparedMetaAt(cls, level, i) : [];
                           const baseLvl = sp && csList ? spellLevelOn(sp, csList) : null;
                           // Heighten fills a slot up to its own level; other metamagic add flat levels.
@@ -1066,7 +1090,7 @@ export function PlaySheet({ id }: { id: string }) {
                               <select className="input" style={{ flex: 1, padding: '4px 6px', fontSize: 12, opacity: casted ? 0.5 : 1, textDecoration: casted ? 'line-through' : 'none' }}
                                 value={prep[i] ?? ''} onChange={(e) => setPreparedAt(cls, level, i, e.target.value)}>
                                 <option value="">— empty —</option>
-                                {pool.map((s) => <option key={s.id} value={s.id}>{s.name}{ownedMeta.length && csList && spellLevelOn(s, csList) !== level ? ` (L${spellLevelOn(s, csList)})` : ''}</option>)}
+                                {pool.map((s) => <option key={s.id} value={s.id} disabled={!!block.opposedSpells?.[s.id]}>{s.name}{ownedMeta.length && csList && spellLevelOn(s, csList) !== level ? ` (L${spellLevelOn(s, csList)})` : ''}{opposedTag(block, s.id)}</option>)}
                               </select>
                               {dmg && (
                                 <RollButton label={`${dmg.formula}${dmgMods.maximize ? ' ✦' : dmgMods.empower ? ' ½+' : ''}`}
@@ -1075,7 +1099,7 @@ export function PlaySheet({ id }: { id: string }) {
                               )}
                               {!splitPool && (
                                 <button className="btn btn-ghost" style={{ fontSize: 11, flex: 'none', color: casted ? 'var(--color-accent-300)' : undefined }}
-                                  disabled={!filled}
+                                  disabled={!filled || (!!opposed && !casted)}
                                   title={casted ? 'restore' : (sp?.buff || sp?.attacker) ? 'mark cast and start its running effect' : 'mark cast'}
                                   onClick={() => {
                                     // Casting a buff or a self-directed attacker starts its running
@@ -1092,6 +1116,8 @@ export function PlaySheet({ id }: { id: string }) {
                               {/* The dropdown carries only the name, so what the spell actually does
                                   sits under it — hover or tap for the full text. */}
                               {sp && <SpellBlurb sp={sp} kicker="Prepared spell" level={baseLvl} />}
+                              {opposed && <OpposedNote opposed={opposed} />}
+                              {sp && !opposed && <AlignmentAtCast sp={sp} block={block} alignment={alignment} indent={2} />}
                               {/* Metamagic chips: toggle the feats you own onto this prepared spell. A
                                   lower-level spell raised to this slot's level "fits"; over it warns. */}
                               {ownedMeta.length > 0 && filled && (
@@ -1134,7 +1160,8 @@ export function PlaySheet({ id }: { id: string }) {
                         const cur = preparedBonusAt(cls, level);
                         const casted = castBonusAt(cls, level);
                         const sp = cur ? spellById.get(cur) : undefined;
-                        const dmg = sp ? spellDamageAt(sp, block.casterLevel) : null;
+                        const opposed = sp && block.opposedSpells?.[sp.id];
+                        const dmg = sp && !opposed ? spellDamageAt(sp, block.casterLevel) : null;
                         return (
                           <div style={{ marginTop: 8 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1142,14 +1169,14 @@ export function PlaySheet({ id }: { id: string }) {
                             <select className="input" style={{ flex: 1, maxWidth: 240, padding: '4px 6px', fontSize: 12, opacity: casted ? 0.5 : 1, textDecoration: casted ? 'line-through' : 'none' }}
                               value={cur} onChange={(e) => setPreparedBonus(cls, level, e.target.value)}>
                               <option value="">— {bs.kind === 'domain' ? 'domain' : bs.school} spell —</option>
-                              {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                              {options.map((o) => <option key={o.id} value={o.id} disabled={!!block.opposedSpells?.[o.id]}>{o.name}{opposedTag(block, o.id)}</option>)}
                             </select>
                             {dmg && (
                               <RollButton label={dmg.formula} title={`Roll ${dmg.formula} ${dmg.label}${dmg.note ? ` — ${dmg.note}` : ''}`}
                                 onRoll={() => rollDamageFor(`${sp!.name} ${dmg.label}${dmg.note ? ` (${dmg.note})` : ''}`, dmg.formula)} />
                             )}
                             <button className="btn btn-ghost" style={{ fontSize: 11, flex: 'none', color: casted ? 'var(--color-accent-300)' : undefined }}
-                              disabled={!cur}
+                              disabled={!cur || (!!opposed && !casted)}
                               title={casted ? 'restore' : (sp?.buff || sp?.attacker) ? 'mark cast and start its running effect' : 'mark cast'}
                               onClick={() => {
                                 if (!casted && (sp?.buff || sp?.attacker)) castRunning(sp.id);
@@ -1159,6 +1186,8 @@ export function PlaySheet({ id }: { id: string }) {
                             </button>
                           </div>
                           {sp && <SpellBlurb sp={sp} kicker="Bonus slot" level={csList ? spellLevelOn(sp, csList) : null} indent={68} />}
+                          {opposed && <OpposedNote opposed={opposed} indent={68} />}
+                          {sp && !opposed && <AlignmentAtCast sp={sp} block={block} alignment={alignment} inBonusSlot indent={68} />}
                           </div>
                         );
                       })()}
@@ -1239,21 +1268,43 @@ export function PlaySheet({ id }: { id: string }) {
       {/* Worn magic items. Their numbers already reach the stats above, but the items themselves
           were only ever visible in the builder — so at the table you could not answer "what am I
           wearing?" without leaving play. The ones whose effect the engine does not model as a
-          number (boots of speed, goggles of night) were invisible entirely. */}
+          number (goggles of night) were invisible entirely. The ones with a daily power are used
+          from here. */}
       {sheet.worn.length > 0 && (
         <div className="mat-panel" style={{ marginTop: 18 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
             <div className="micro">Worn magic items</div>
-            <span className="text-muted" style={{ fontSize: 11.5 }}>their bonuses are already in the numbers above</span>
+            <span className="text-muted" style={{ fontSize: 11.5 }}>standing bonuses are already in the numbers above</span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             {sheet.worn.map((w, i) => (
-              <div key={`${w.id}-${i}`} style={{ display: 'flex', alignItems: 'baseline', gap: 10, fontSize: 12.5, opacity: w.active ? 1 : 0.55 }}>
+              <div key={`${w.id}-${i}`} style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 10, fontSize: 12.5, opacity: w.active ? 1 : 0.55 }}>
                 <span style={{ minWidth: 200, fontWeight: 500 }}>
                   {w.name}
                   <span className="tag tag-neutral" style={{ fontSize: 9.5, marginLeft: 6 }}>{w.slot}</span>
                 </span>
-                <span className="text-muted" style={{ flex: 1, fontSize: 11.5 }}>{w.desc}</span>
+                {/* The basis drops the text and controls below the name on a phone, where the two
+                    side by side leave no room for either. */}
+                <div style={{ flex: '1 1 240px', minWidth: 0 }}>
+                  <span className="text-muted" style={{ fontSize: 11.5 }}>{w.desc}</span>
+                  {w.activation && (() => {
+                    const power = w.activation;
+                    const used = usedPoolAt(power.poolId);
+                    const onSet = (v: number) => applyClock((p) => setWornUses(p, power, v));
+                    const timerId = () => `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+                    return power.kind === 'weapon' ? (
+                      <WornWeaponUse activation={power} used={used} onSet={onSet}
+                        onUse={(weaponId, bonus) => applyClock((p) => activateWornItem(p, w, weaponId, bonus, timerId()))} />
+                    ) : power.kind === 'recall' ? (
+                      <WornRecallUse activation={power} used={used} onSet={onSet}
+                        onUse={(spellKey) => applyClock((p) => recallSpell(p, w, spellKey))} />
+                    ) : (
+                      <WornSpellUse activation={power} used={used} onSet={onSet}
+                        onUse={(weaponId) => applyClock((p) => startWornSpell(p, w, timerId(), weaponId))}
+                        onStop={(id) => applyClock((p) => removeTimer(p, id))} />
+                    );
+                  })()}
+                </div>
                 {!w.active && <span style={{ fontSize: 11, color: 'var(--warn-fg)' }}>slot full, no effect</span>}
               </div>
             ))}
@@ -1478,6 +1529,139 @@ function PoolTrack({ used, max, unit, onSet, onAdjust }: {
   );
 }
 
+/** The cast-time choice a buff needs: which energy, which weapon. A weapon that would gain nothing is
+ *  listed but disabled, so it is clear why it is not on offer. */
+function CastChoiceSelect({ choice, value, onChange }: { choice: CastChoice; value: string; onChange: (id: string) => void }) {
+  return (
+    <select className="input" style={{ width: 'auto', maxWidth: '100%', fontSize: 12, padding: '4px 7px' }} aria-label={choice.label}
+      value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{choice.options.length ? `${choice.label}…` : 'no weapon to cast it on'}</option>
+      {choice.options.map((o) => <option key={o.id} value={o.id} disabled={o.noGain}>{o.name}{o.noGain ? ' — no gain' : ''}</option>)}
+    </select>
+  );
+}
+
+/** The controls for a pearl of power: which of today's spent spells to prepare again. */
+function WornRecallUse({ activation, used, onUse, onSet }: {
+  activation: WornRecallPower;
+  used: number;
+  onUse: (spellKey: string) => void;
+  onSet: (used: number) => void;
+}) {
+  const [picked, setPicked] = useState('');
+  const { spells, perDay } = activation;
+  const spell = spells.find((s) => s.id === picked) ?? spells[0];
+  const left = perDay - used;
+  const severalClasses = new Set(spells.map((s) => s.classId)).size > 1;
+  const severalLevels = new Set(spells.map((s) => s.level)).size > 1;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+      <PoolTrack used={used} max={perDay} unit="per day" onSet={onSet} onAdjust={(d) => onSet(used + d)} />
+      {left > 0 && (spell ? (
+        <select className="input" style={{ width: 'auto', maxWidth: '100%', fontSize: 11.5, padding: '3px 6px' }} aria-label="Spell to recall"
+          value={spell.id} onChange={(e) => setPicked(e.target.value)}>
+          {spells.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}{severalLevels ? ` (level ${s.level})` : ''}{s.slot === 'bonus' ? ' — bonus slot' : ''}{severalClasses ? ` — ${s.className}` : ''}
+            </option>
+          ))}
+        </select>
+      ) : <span className="text-muted" style={{ fontSize: 11.5 }}>no spell to recall yet: it works on one you prepared and have marked as cast today</span>)}
+      <button className="btn btn-secondary" style={{ fontSize: 11 }} disabled={left <= 0 || !spell}
+        title={left <= 0 ? 'No uses left today — Rest restores it' : spell ? `Prepare ${spell.name} again. Standard action.` : 'Nothing to recall yet'}
+        onClick={() => { if (spell) onUse(spell.id); }}>recall</button>
+    </div>
+  );
+}
+
+/** The controls for a worn item that casts a spell. Boots of speed run on a daily allowance of
+ *  rounds, so theirs is a switch; bracers of falcon's aim are used once and run out; and a scabbard
+ *  of keen edges also asks which blade is in it. */
+function WornSpellUse({ activation, used, onUse, onStop, onSet }: {
+  activation: WornSpellPower;
+  used: number;
+  onUse: (weaponId?: string) => void;
+  onStop: (timerId: string) => void;
+  onSet: (used: number) => void;
+}) {
+  const [picked, setPicked] = useState('');
+  const { perDay, duration, runningId, spellName, action, weapons } = activation;
+  const left = perDay - used;
+  const weapon = weapons?.find((w) => w.id === picked && w.gains) ?? weapons?.find((w) => w.gains);
+  const stuck = weapons && !weapon;
+  const lasts = duration.unit === 'uses' ? `for ${durationLabel(duration.rounds)}.`
+    : 'until you stop it. Each round that ends uses one of the day’s rounds.';
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+      <PoolTrack used={used} max={perDay} unit={duration.unit === 'uses' ? 'per day' : 'rounds per day'} onSet={onSet} onAdjust={(d) => onSet(used + d)} />
+      {runningId ? (
+        <button className="btn btn-secondary" style={{ fontSize: 11 }} title="Switch it off and keep the rounds you have left. The round you started in always counts."
+          onClick={() => onStop(runningId)}>stop</button>
+      ) : (
+        <>
+          {weapons && (weapons.length ? (
+            <select className="input" style={{ width: 'auto', maxWidth: '100%', fontSize: 11.5, padding: '3px 6px' }} aria-label="Blade in the scabbard"
+              value={weapon?.id ?? ''} onChange={(e) => setPicked(e.target.value)}>
+              {!weapon && <option value="">no blade would gain</option>}
+              {weapons.map((w) => <option key={w.id} value={w.id} disabled={!w.gains}>{w.name}{w.gains ? '' : ' — no gain'}</option>)}
+            </select>
+          ) : <span className="text-muted" style={{ fontSize: 11.5 }}>no knife, dagger or sword to put in it</span>)}
+          <button className="btn btn-secondary" style={{ fontSize: 11 }} disabled={left <= 0 || stuck}
+            title={left <= 0 ? 'Nothing left today — Rest restores it' : stuck ? 'Nothing of yours would gain from it' : `${spellName}${weapon ? ` on ${weapon.name}` : ''}, ${lasts}`}
+            onClick={() => onUse(weapon?.id)}>use</button>
+        </>
+      )}
+      <span className="text-muted" style={{ fontSize: 11.5 }}>{runningId ? `${spellName.toLowerCase()} is on` : `${action} action`}</span>
+    </div>
+  );
+}
+
+/** The controls for a scabbard of vigor: the weapon being drawn, the bonus to give it, and the
+ *  button that spends the use. A bonus the weapon's own enhancement already matches is offered but
+ *  disabled, since using it would waste the day's use. */
+function WornWeaponUse({ activation, used, onUse, onSet }: {
+  activation: WornWeaponPower;
+  used: number;
+  onUse: (weaponId: string, bonus: number) => void;
+  onSet: (used: number) => void;
+}) {
+  const [weaponId, setWeaponId] = useState('');
+  const [bonus, setBonus] = useState(0);
+  // Both picks fall back to the first that works, so a weapon sold or enchanted since never leaves
+  // the button pointing at something it cannot do.
+  const weapon = activation.weapons.find((w) => w.id === weaponId) ?? activation.weapons[0];
+  const usable = weapon?.choices.filter((c) => c.gains) ?? [];
+  const choice = usable.find((c) => c.bonus === bonus) ?? usable[0];
+  const left = activation.perDay - used;
+  const why = left <= 0 ? 'No uses left today — Rest restores it'
+    : !weapon ? 'You have no melee weapon to draw'
+      : !choice ? `${weapon.name} already has a bonus at least this high`
+        : `Draw ${weapon.name} with ${fmtMod(choice.bonus)} on attack and damage for ${durationLabel(choice.rounds)}. The draw itself still costs its usual action.`;
+  const field = { width: 'auto', maxWidth: '100%', fontSize: 11.5, padding: '3px 6px' };
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+      <PoolTrack used={used} max={activation.perDay} unit="per day" onSet={onSet} onAdjust={(d) => onSet(used + d)} />
+      {weapon ? (
+        <>
+          <select className="input" style={field} aria-label="Weapon to draw" value={weapon.id} onChange={(e) => setWeaponId(e.target.value)}>
+            {activation.weapons.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select>
+          <select className="input" style={field} aria-label="Bonus and duration" value={choice?.bonus ?? ''} onChange={(e) => setBonus(Number(e.target.value))}>
+            {!choice && <option value="">no bonus would help</option>}
+            {weapon.choices.map((c) => (
+              <option key={c.bonus} value={c.bonus} disabled={!c.gains}>
+                {fmtMod(c.bonus)} for {c.rounds} round{c.rounds === 1 ? '' : 's'}{c.gains ? '' : ' — no gain'}
+              </option>
+            ))}
+          </select>
+        </>
+      ) : <span className="text-muted" style={{ fontSize: 11.5 }}>no melee weapon to draw</span>}
+      <button className="btn btn-secondary" style={{ fontSize: 11 }} disabled={left <= 0 || !choice} title={why}
+        onClick={() => { if (weapon && choice) onUse(weapon.id, choice.bonus); }}>use</button>
+    </div>
+  );
+}
+
 /** A declared combat option (Power Attack, two-weapon fighting): a pressed-in toggle whose
  *  state is part of play, not the build. Disabled when the character can't take the option. */
 /** A small die button. Rolling sits inside a row that opens a breakdown card on click, so the
@@ -1485,9 +1669,10 @@ function PoolTrack({ used, max, unit, onSet, onAdjust }: {
 /** Spontaneous casters apply metamagic at cast time: pick a known spell, toggle the metamagic feats
  *  you own, and spend a slot of the raised effective level (blocked when it exceeds your max level
  *  or no such slot is free). */
-function MetamagicSpontaneousTool({ block, ownedMeta, usedAt, spend, rollDamageFor, dmgModsFrom, castRunning, saveDc }: {
+function MetamagicSpontaneousTool({ block, ownedMeta, alignment, usedAt, spend, rollDamageFor, dmgModsFrom, castRunning, saveDc }: {
   block: CastingBlock;
   ownedMeta: MetamagicDef[];
+  alignment: Alignment | null;
   usedAt: (level: number) => number;
   spend: (level: number) => void;
   rollDamageFor: (source: string, formula: string, meta: MetamagicDamageMods) => void;
@@ -1503,7 +1688,7 @@ function MetamagicSpontaneousTool({ block, ownedMeta, usedAt, spend, rollDamageF
   const slots = block.slots ?? [];
   const maxLevel = slots.reduce((m, n, l) => (n > 0 ? l : m), 0);
   const options = list
-    ? SPELLS.filter((s) => s.lists.includes(list as never) && spellLevelOn(s, list) >= 1 && spellLevelOn(s, list) <= maxLevel)
+    ? SPELLS.filter((s) => castableBy(s, list, block.classId) && spellLevelOn(s, list) >= 1 && spellLevelOn(s, list) <= maxLevel)
         .slice().sort((a, b) => spellLevelOn(a, list) - spellLevelOn(b, list) || a.name.localeCompare(b.name))
     : [];
   const sp = spellId ? spellById.get(spellId) : undefined;
@@ -1513,7 +1698,7 @@ function MetamagicSpontaneousTool({ block, ownedMeta, usedAt, spend, rollDamageF
   const eff = base != null ? effectiveSpellLevel(base, applied, heightenTarget) : null;
   const overCap = eff != null && eff > maxLevel;
   const noSlot = eff != null && !overCap && usedAt(eff) >= (slots[eff] ?? 0);
-  const canCast = eff != null && eff >= 1 && !overCap && !noSlot;
+  const canCast = eff != null && eff >= 1 && !overCap && !noSlot && !block.opposedSpells?.[spellId];
   const toggle = (mid: string) => setApplied((a) => (a.includes(mid) ? a.filter((x) => x !== mid) : [...a, mid]));
   // The metamagic payoff for this cast: Empower/Maximize on the damage roll, and the save DC that
   // Heighten (and only Heighten) raises.
@@ -1526,7 +1711,7 @@ function MetamagicSpontaneousTool({ block, ownedMeta, usedAt, spend, rollDamageF
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <select className="input" style={{ padding: '4px 6px', fontSize: 12, minWidth: 160 }} value={spellId} onChange={(e) => setSpellId(e.target.value)}>
           <option value="">— pick a spell —</option>
-          {options.map((s) => <option key={s.id} value={s.id}>{s.name} (L{spellLevelOn(s, list!)})</option>)}
+          {options.map((s) => <option key={s.id} value={s.id} disabled={!!block.opposedSpells?.[s.id]}>{s.name} (L{spellLevelOn(s, list!)}){opposedTag(block, s.id)}</option>)}
         </select>
         {ownedMeta.map((m) => {
           const on = applied.includes(m.id);
@@ -1572,8 +1757,21 @@ function MetamagicSpontaneousTool({ block, ownedMeta, usedAt, spend, rollDamageF
         </button>
       </div>
       {sp && <SpellBlurb sp={sp} kicker="Spell" level={base} />}
+      {sp && <AlignmentAtCast sp={sp} block={block} alignment={alignment} indent={2} />}
     </div>
   );
+}
+
+/** What follows an opposed spell's name in a dropdown, where it is listed but cannot be picked: left
+ *  out, it would look like a spell the app does not have. */
+const opposedTag = (block: CastingBlock, spellId: string): string => {
+  const o = block.opposedSpells?.[spellId];
+  return o ? ` (${o.alignment}: opposed)` : '';
+};
+
+/** For one that is in a slot already, prepared before the alignment or the deity changed. */
+function OpposedNote({ opposed, indent = 2 }: { opposed: OpposedSpell; indent?: number }) {
+  return <div style={{ paddingLeft: indent, marginTop: 3 }}><span className="warn-tag">⚠ You can’t cast this: {opposed.why}</span></div>;
 }
 
 /** The description that follows a spell wherever it is chosen from a dropdown: its one-line

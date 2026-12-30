@@ -6,10 +6,128 @@ phase roadmap. Written so context isn't lost across sessions/compaction. Compani
 
 ## ▶ Resume here (last session end)
 
-**Current state** — branch `main`, **1,348 tests** passing; run
+**Current state** — branch `main`, **1,454 tests** passing; run
 `npx tsc --noEmit && npx vitest run && npm run build` to confirm.
 
-**Latest — warpriest blessings on the play mat.** A warpriest's chosen blessings now have their own
+**Latest — spells opposed to your alignment.** A cleric, druid, hunter, inquisitor or warpriest cannot
+cast spells of an alignment opposed to their own or their deity's. Those are the only five classes whose
+pages print the rule (`ClassDef.noOpposedSpells`); an oracle, shaman, paladin, ranger or witch is not bound.
+- **Data:** `spell-alignments.ts` has the 57 spells that print a chaotic, evil, good or lawful descriptor,
+  read off the page of every spell in the catalogue. A new spell with one has to be added there.
+- **Rule:** `opposedSpell` in `engine/spell-alignment.ts`. `CastingBlock.opposedSpells` carries the result
+  to the play mat, and the builder's spell options come back `legal: false` with the reason.
+- **Shown, not hidden:** an opposed spell stays in the lists as "(evil: opposed)" and cannot be picked,
+  because a spell left out looks like one the app does not have. One prepared before the alignment or
+  deity changed keeps its slot with a warning and cannot be cast; a known one raises an issue. Domain
+  slots follow the same rule. A spell an ally casts on you does not.
+- **Summon spells** take the alignment of what they bring, so they can be cast but not for an opposed
+  creature. `summons.ts` has the printed Summon Monster table (95 creatures); `alignmentAtCast` marks the
+  ones this caster cannot bring, and `AlignmentAtCast` shows them under the spell on the play mat and in the
+  builder. The starred animals take the caster's alignment, so they are never barred. Planar ally and
+  gate can call anything, so they show the limit without a list. Nature's ally always has its caster's
+  alignment, and only a deity can be opposed to it. The Adventure Path additions to the table are
+  optional and left out.
+- **Align weapon** has the alignment the caster gives the weapon, so it states the ones they cannot give.
+- **Alignment domains** hold align weapon "(good only)" and summon monster IX "(good spell only)" in
+  their own slot, which is applied too (`bonusSlot.onlyAligned`).
+
+**Prior — the rest of *Ultimate Magic*'s cleric spells.** 75 spells, 1st to 9th, which with remove
+sickness and interplanetary teleport is every spell the book puts on the cleric list. Each was read off
+its own d20pfsrd page and tagged for every class we model that gets it, not only the cleric.
+- **Checked from two directions.** The rows come from each spell's own "Level" line; the table in
+  `content.test.ts` comes from the 13 class list pages. The two agree on all 77. Spells of the book that no
+  cleric gets are still missing.
+- **Rolled:** arrow of law, dread bolt, shard of chaos, spear of purity, sands of time, symbol of healing,
+  holy and unholy ice, cold ice strike, polar midnight, serenity, terrible remorse, fleshworm infestation.
+- **Running effects:** blessing of the mole, ride the waves, circle of clarity, protective penumbra. The
+  last two only matter in some circumstances, so they are offered on the roll and never in a total.
+- **Only described, though they have numbers:** badger's ferocity (lasts as long as you concentrate, which
+  no timer length describes) and bestow grace of the champion (adds the target's own Charisma to saves,
+  which `SpellBuffDef.at` is not told).
+- **Oracle's vessel** is an oracle spell and not a cleric one, but the three classes share the `divine`
+  list. `SpellDef.onlyClass` and `castableBy` keep it out of the cleric's and warpriest's pickers. Filter
+  a class's spells with `castableBy`, not with `lists.includes`.
+- **Interplanetary teleport** was wrong: it said "same solar system" and V, S. It has no range limit and
+  is verbal only.
+
+**Prior — remove sickness, scabbard of keen edges, pearls of power.** Rules and prices read off each
+page on d20pfsrd.
+- **Remove sickness** was reported as impossible to pick on a warpriest. It was simply not in the
+  catalogue: it is from *Ultimate Magic*, and beyond the Core Rulebook only 20 spells had been authored.
+  Now on cleric (so warpriest and oracle), druid, hunter and witch at 1st. It runs as a buff: +4 morale on
+  saves against disease, nausea and sickened effects. Suppressing a condition you already have is a
+  caveat: the chip is switched off by hand.
+- **Keen edge** is calculated. `Timer.keenWeapon` doubles one weapon's threat range, once however many
+  effects would (keen, Improved Critical, two castings). `AttackLine.keenEdge` says what the spell would
+  do for a weapon, and is absent where it cannot be cast (bludgeoning, natural). A two-headed ×3/×4 weapon
+  now widens too; `doubleThreatRange` used to leave it alone.
+- **Scabbard of keen edges** (16,000 gp, slotless): casts it three times a day for 50 minutes (caster
+  level 5th). It offers only the blades it can hold, `SCABBARD_BLADES`: the page says "any knife, dagger,
+  sword, or similar weapon up to and including a greatsword".
+- **Pearls of power** (1,000 gp × spell level², 1st to 9th, and the 70,000 gp two-spell one): **recall**
+  offers the spells marked cast today that the pearl works for, and frees the slot, domain or school bonus
+  slot included. With metamagic a spell counts as the level of the slot it needs, per the FAQ. Not offered
+  to the arcanist, whose preparation is not used up by casting (only the count of castings is tracked), nor
+  to alchemists and investigators, whose extracts are not spells.
+- *Still only described:* aspect of the falcon's 19–20/×3 for bows, which `keenWeapon` does not cover
+  because it names every bow and crossbow and sets the multiplier too. Tests: `weapon-spells.test.ts`,
+  `worn-items.test.ts`.
+
+**Prior — more worn items, and boots of speed you can switch on.** All rules and prices read off each
+item's d20pfsrd page.
+- **Boots of speed** were description-only. **use** on the play mat starts haste, and it runs until
+  **stop** or until the day's 10 rounds are gone. A round is counted when it ends (`Timer.drawsOn`, spent
+  in `tick`), so stopping at the start of your turn does not cost that turn; a round stopped in the same
+  round it began still counts as one. Stopping partway through a later round does not charge for that
+  round; the pips correct it by hand (`setWornUses`, which moves the time left with them).
+- **Bracers of falcon's aim** (4,000 gp, wrists): *aspect of the falcon* for 1 minute, once a day. The
+  bows' 19–20/×3 is still a caveat, not a number, as it is for the spell.
+- **Belt of physical perfection, headband of mental superiority** (16,000 / 64,000 / 144,000 gp) and
+  **headband of mental prowess** (10,000 / 40,000 / 90,000 gp, one item per ability pair), from the
+  generator the belt of physical might uses. The skill ranks an Intelligence headband grants are not
+  added, as was already true of the headband of vast intelligence; the new ones say so.
+- **Luckstone** (20,000 gp, slotless): +1 luck on saves, skills and initiative, which is a Dexterity
+  check.
+- **Two rules fixes these needed.** The same spell running twice now counts once, the stronger casting
+  of each bonus ("Multiple haste effects don't stack"); two hastes used to add +2 to attack and AC. And
+  haste's +30 ft is an enhancement bonus, as the spell says, so it no longer adds to longstrider or
+  expeditious retreat.
+- Tests: `worn-items.test.ts`, and "worn magic items" in `resolve.test.ts`.
+
+**Prior — magic weapon and greater magic weapon are calculated.** Both were description-only. They now
+run like any other buff, on one weapon: +1 for 1 minute per caster level, and +1 per four caster levels
+(max +5) for 1 hour per level. They use the scabbard's `Timer.weaponEnhancement`, so the higher of the
+spell, the scabbard and the weapon's own bonus applies.
+- **The weapon is chosen when casting,** in both the "Cast a spell" and "Buff an ally cast on you"
+  pickers. `castChoice` in `buffs.ts` now answers what a buff asks for, a fixed list (resist energy) or
+  the character's weapons, and marks the ones that would not gain.
+- **The cast buttons on prepared slots do not ask.** They take the first weapon that would gain, main
+  hand first, and start nothing if none would. The running effect has a weapon list to correct the
+  target (`moveWeaponBuff`); a scabbard's bonus cannot be moved, being on the weapon that was drawn.
+- **Unarmed strikes:** a monk's or brawler's counts as a weapon (checked on both class pages), nobody
+  else's does. `AttackLine.ownEnhancement` is present on exactly the lines that count.
+- *Left out:* *magic fang* and *greater magic fang* are still description-only. Greater magic weapon on
+  50 projectiles is cast by picking the weapon that fires them; the arrows are not counted. *Weapon of
+  Awe* still adds to every weapon, as its caveat says. Tests: `weapon-spells.test.ts`.
+
+**Prior — the scabbard of vigor's use button.** The scabbard (1,800 gp, slotless) has controls on the
+play mat's Worn magic items panel: pick the weapon being drawn and the bonus (+4 for 1 round, +3 for 3,
++2 for 5, +1 for 10), and **use** spends the day's use and starts the timer (`activateWornItem` in
+`worn-items.ts`). While it runs the bonus is on every line of that weapon, thrown and flurry included,
+and on no other weapon.
+- **The content is data:** `WondrousItemDef.activation` holds the uses per day and the bonus/duration
+  table. The engine turns it into `sheet.worn[].activation` (`wornBlock` in `resolve.ts`).
+- **A bonus on one weapon** is a new timer field, `Timer.weaponEnhancement`. It is an enhancement
+  bonus, so it competes with the weapon's own enhancement or masterwork bonus and the higher applies,
+  judged for attack and damage apart: +1 on a masterwork sword improves only the damage. A bonus the
+  weapon already matches is disabled, so the day's use cannot be wasted on it.
+- **Uses** are kept in `play.usedPools` per scabbard (`worn:scabbard-of-vigor:0`), like a spell-like
+  ability's, so Rest restores them and two scabbards are tracked apart.
+- *Left out:* it does not spend an action, since the rules make it part of the draw (the Draw / sheathe
+  button covers that). Every melee weapon is offered, because the rules do not say what fits a
+  scabbard. Tests: `worn-items.test.ts`.
+
+**Prior — warpriest blessings on the play mat.** A warpriest's chosen blessings now have their own
 panel on the play mat, after Resources. It shows each blessing's minor and major power, each with a
 **use** button that spends from one shared daily pool. The engine builds a `sheet.blessings` block
 (`gatherBlessings` in `resolve.ts`, `BlessingsBlock` in `types.ts`):
@@ -1636,10 +1754,13 @@ Still open from that audit:
       jump-only, so it is carried as a `condition` and shown as an annotation, never in the total.
       This required a small engine change: `speed` is now an effect target (applied after any
       armour/load reduction, which is computed from base land speed).
-    - **Boots of speed and goggles of night** are carried with an empty `effects` list: the engine
-      does not model haste or darkvision as a number, so they cost gold and claim a slot but claim
-      no bonus anywhere. A content test requires every such item to carry a description, so an item
+    - **Goggles of night** are carried with an empty `effects` list: the engine does not model
+      darkvision as a number, so they cost gold and claim a slot but claim no bonus anywhere. A content test requires every such item to carry a description, so an item
       with no modelled effect can never be a silent gold sink.
+    - **The scabbard of vigor** (1,800 gp) is the first **`slotless`** item: that slot has no
+      capacity limit, so it never suppresses or is suppressed by anything. It has no standing effect;
+      its once-a-day bonus is started from the play mat, like boots of speed and bracers of falcon's
+      aim (`WondrousItemDef.activation`).
     - `WondrousItemDef.tiered` distinguishes +N families (checked against the bonus² curve by a
       content test) from flat-priced items, which have no curve to check.
   - Not modelled: specific magic items (named weapons/armour) and consumable wondrous items. The
@@ -1726,8 +1847,8 @@ Still open from that audit:
   all — the attack line is built around a damage string, so listing it would print a damage figure
   the weapon does not have. **Feats**: the full **Core Rulebook** catalogue (~173 feats across
   combat/general/skill/spellcasting/metamagic/item-creation) — the whole CRB list is now authored,
-  verified against d20pfsrd; splatbook feats remain out of scope. **Spells**: 620 across levels 0–9,
-  covering 609 of the 610 distinct Core Rulebook spells on the four class lists — the CRB set is
+  verified against d20pfsrd; splatbook feats remain out of scope. **Spells**: 718 across levels 0–9 (97 of them
+  from other books: 77 *Ultimate Magic*, 19 *Advanced Player's Guide*, 1 *Monster Codex*), covering 609 of the 610 distinct Core Rulebook spells on the four class lists — the CRB set is
   **complete** (the sole omission is Blot, a splatbook spell d20pfsrd mis-sources to the CRB). Every list membership and
   per-list level is checked against a committed scrape of the four class lists by `spell-lists.test.ts`.
   The five ability-boost buffs (Cat's Grace … Owl's Wisdom), Longstrider, Heroism/Greater Heroism and

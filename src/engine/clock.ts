@@ -50,10 +50,15 @@ function tick(play: PlayState, rounds: number): AdvanceResult {
   if (rounds <= 0) return { play, expired: [] };
   const expired: Timer[] = [];
   const kept: Timer[] = [];
+  const usedPools = { ...play.usedPools };
   for (const t of play.timers) {
     const remaining = t.remaining - rounds;
+    // An effect running on a daily allowance uses it up a round at a time, and never more than it
+    // had left when the time passed was longer than that.
+    const drawn = t.drawsOn ? { ...t.drawsOn, spent: t.drawsOn.spent + Math.min(rounds, t.remaining) } : undefined;
+    if (drawn) usedPools[drawn.poolId] = (usedPools[drawn.poolId] ?? 0) + Math.min(rounds, t.remaining);
     if (remaining <= 0) expired.push(t);
-    else kept.push({ ...t, remaining });
+    else kept.push({ ...t, remaining, ...(drawn ? { drawsOn: drawn } : {}) });
   }
   // Expiring a linked timer clears its condition — on the creature it was running on, and only when
   // no other live timer on that same creature still drives it. The scope is part of the key because
@@ -65,14 +70,14 @@ function tick(play: PlayState, rounds: number): AdvanceResult {
   const cleared = new Set(expired.filter((t) => t.conditionId)
     .map((t) => key(t.companionSlot, t.conditionId!))
     .filter((k) => !stillDriven.has(k)));
-  if (cleared.size === 0) return { play: { ...play, timers: kept }, expired };
+  if (cleared.size === 0) return { play: { ...play, timers: kept, usedPools }, expired };
   const conditions = play.conditions.filter((c) => !cleared.has(key(undefined, c)));
   // Only the companions whose conditions actually changed are rebuilt.
   const companions = Object.fromEntries(Object.entries(play.companions).map(([slot, st]) => {
     const left = (st.conditions ?? []).filter((c) => !cleared.has(key(slot, c)));
     return [slot, left.length === (st.conditions ?? []).length ? st : { ...st, conditions: left }];
   }));
-  return { play: { ...play, timers: kept, conditions, companions }, expired };
+  return { play: { ...play, timers: kept, usedPools, conditions, companions }, expired };
 }
 
 /** Advance out-of-combat time (exploration, downtime). Leaves the round counter alone. */
@@ -109,10 +114,17 @@ export function addTimer(play: PlayState, timer: Timer): PlayState {
 }
 
 /** Remove a timer by id. Does not clear a linked condition — cancelling the countdown isn't the
- *  same as the effect ending, so the condition stays until the user says otherwise. */
+ *  same as the effect ending, so the condition stays until the user says otherwise.
+ *
+ *  One running on a daily allowance keeps the rounds it has not used. Rounds are counted as they
+ *  end, so one stopped in the very round it began has paid for nothing yet and pays for that one. */
 export function removeTimer(play: PlayState, id: string): PlayState {
   const p = normalizePlayState(play);
-  return { ...p, timers: p.timers.filter((t) => t.id !== id) };
+  const draw = p.timers.find((t) => t.id === id)?.drawsOn;
+  return {
+    ...p, timers: p.timers.filter((t) => t.id !== id),
+    ...(draw && draw.spent === 0 ? { usedPools: { ...p.usedPools, [draw.poolId]: (p.usedPools[draw.poolId] ?? 0) + 1 } } : {}),
+  };
 }
 
 /** A night's rest: restore the daily resources, heal at the **natural healing** rates, then let the
@@ -157,7 +169,9 @@ export function rest(
     usedSlots: {}, usedPools: {}, castPrepared: {}, castBonus: {},
     round: 0, initiative: null, initiativeRoll: null, actionsUsed: {},
   };
-  return tick({ ...restored, ...freshBudgets(restored) }, hours * ROUNDS_PER_HOUR);
+  const { play: rested, expired } = tick({ ...restored, ...freshBudgets(restored) }, hours * ROUNDS_PER_HOUR);
+  // An effect still drawing on a daily allowance at bedtime uses up the old day's, not the new one's.
+  return { play: { ...rested, usedPools: {} }, expired };
 }
 
 /** "3 rounds", "2 min", "1 hr 30 min", "2 days" — the shortest honest reading of a round count. */
